@@ -32,6 +32,7 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Role**: what a rule may do to a surface. `grow` (follows weight),
   `protected` (never changes), `knockout(n)` (a void kept at least n
   strokes wide).
+- **Coordinate** also includes roundness (0–1) when a theme sets it.
 - **Flag**: a rule's request for a human decision. Flags are listed in
   the rules report and in the authoring tool.
 
@@ -155,6 +156,58 @@ the rules report cite these ids. A rule is implemented when its tests in
   drawn size master that differs from the generated one by more than a
   threshold.
 
+### GR10 — Roundness
+
+- **Intent / impact:** a theme can make icons squarer or rounder, so
+  icons match the theme's corner radii. Users see icons that look like the
+  buttons and cards beside them. Sharp icons are drawn by a designer;
+  generated squaring does not look right, so it is never synthesized.
+- **Inputs:** the requested roundness `ρ` in 0…1 (theme token
+  `--icon-roundness`; 0 = sharp, 1 = round); the as-drawn master, the
+  anchor at its authored roundness `ρ0` (`axes.roundness`, default 0.5);
+  optional authored anchors below it (`anchors`, each a master with
+  `axes: {roundness: r}`, r < ρ0; the sharp master is `{roundness: 0}`);
+  the roles (GR3); a per-surface tag `round: false` that opts a part out
+  (a logo, a brand mark). A master tagged `round: false` opts out whole.
+- **Behavior:** sharp = authored anchor; round = generated.
+  - **`ρ` equal to an anchor's value:** that anchor renders exactly
+    (GR1).
+  - **Between two anchors:** blend at `t = (ρ − r_lo) / (r_hi − r_lo)`.
+    Point-compatible masters (same surfaces, holes and point counts,
+    loop for loop, as font masters are drawn) blend point to point.
+    Masters with the same structure but different points are paired and
+    aligned as the animator pairs them. Otherwise the nearer anchor
+    renders unchanged (snap). A sharp shape is never synthesized.
+  - **Below `ρ0` with no sharp anchor:** the as-drawn master renders
+    unchanged, with the flag "needs an authored sharp master".
+  - **Above `ρ0` (rounder):** runs after weight and before size and the
+    matrix. A hard corner (one vertex that turns more than 25°) gets a
+    fillet of radius `r = 1.6u × (ρ − ρ0) / (1 − ρ0)`. The cut-back along
+    each edge is `min(r / tan(half interior angle), 0.45 × the straight
+    run on the shorter side)`, and a short circular arc (5 points)
+    replaces the corner. Concave corners round too. `protected`
+    surfaces (dots in an icon with a body), surfaces tagged
+    `round: false`, and needles (a turn near 180° left by a miter offset)
+    do not change.
+- **Invariants:** at `ρ = ρ0` the output is identical to the input. At an
+  anchor's value the output is that anchor (GR1). A blend keeps the
+  anchors' surface and hole counts. Rounding never changes surface or
+  hole counts and crosses no loop; ink stays inside the frame (GR6);
+  every gap and counter stays at least one stroke wide, or as wide as
+  drawn when it was narrower. A fillet that would break an invariant is
+  held: that corner keeps its drawn points.
+- **Flags:**
+  - **Needs a sharp master:** a glyph whose as-drawn master has arcs or
+    rounded corners (runs of small same-direction turns) on parts that
+    are not protected, and no anchor below `ρ0`. A sharp theme would
+    change it, so a designer draws its sharp master. Lucide: 2,408 of
+    2,410 glyphs.
+  - A sharp request that snaps (anchors differ in structure).
+  - A held fillet (`roundHeld` in the render result; the rules report
+    lists it per glyph).
+- **Theme mapping:** a theme sets `--icon-roundness` from its element
+  radius. For Astryx: `--radius-element` 0px → 0, 8px (the core default)
+  → 0.5, 12px → 1, linear in between.
 ### GR11 — Frame animation
 
 (GR10 is reserved for the roundness axis, which is in progress.)
