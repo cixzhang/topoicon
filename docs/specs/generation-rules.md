@@ -179,11 +179,29 @@ the rules report cite these ids. A rule is implemented when its tests in
     from the ink (less at heavy weights, so the fill stays at least one
     stroke thick), clipped from the right by the CSS custom property
     `--icon-level` (0..1). Changing the level changes only CSS.
+  - **Pixel clamp.** At the target size, the mark stroke is the weighted
+    stroke rounded to whole pixels; the gap is the **base** stroke
+    (unweighted) rounded **up** to whole pixels; badge radius, overlay
+    centre and arm, slash ends and level fill edges are on whole pixels.
+  - **Gap follows the base stroke** (decision implemented, flagged for
+    Cindy): a heavy weight makes the mark heavier but not the gap, so a
+    heavy slash does not eat the icon.
+  - **Edge guard.** Every visible mark keeps a 1u margin inside the
+    frame (the base icons' own padding). A mark that would cross it moves
+    inward by whole pixels, then shrinks by whole pixels; a mark that
+    still does not fit is flagged.
+  - **No slivers or fragments.** Ink the knockout leaves that is thinner
+    than 0.5 px at the target size (one erosion at 4 × 4 samples per pixel
+    removes it), or a leftover piece smaller than one (weighted) stroke squared,
+    is knocked out too, as whole sample cells in the mask.
   - The knockout is an SVG `<mask>` over the base paths, not an edit of
     the outlines. Generation runs in the build and authoring tools; at
     runtime only `--icon-level` changes.
-- **Invariants:** the knockout is at least one stroke wide on every side
-  of the mark (except a clamped level gap, which is flagged); the visible mark stays inside `[0, 24]²` (GR6); the base
+- **Invariants:** the gap is at least the base stroke on every side of
+  the mark and a whole number of pixels (except a clamped level gap,
+  which is flagged); the visible mark stays inside `[1, 23]²`; no ink
+  thinner than 0.5 px, and no piece smaller than one stroke squared,
+  remains next to a knockout; the base
   master and its path data are unchanged under the modifier; grid-fitted
   overlay stroke edges land on whole pixels at 16, 20 and 24 px.
 - **Flags:** `slash-crosses-small-detail` (the knockout band touches a
@@ -191,7 +209,15 @@ the rules report cite these ids. A rule is implemented when its tests in
   `badge-covers-feature` / `overlay-covers-feature` (at least half of a
   surface or hole is inside the knockout); `level-cavity-not-rectangular`
   (the hole is less than 80% of its bounding box); `level-gap-clamped`
-  (the gap between the fill and the ink is less than one stroke).
+  (the gap between the fill and the ink is less than the base stroke);
+  `mark-moved-inward`, `mark-shrunk`, `mark-does-not-fit` (edge guard);
+  `slivers-removed`, `slivers-not-removed` (more than 256 cells).
+- **Tests:** `test/rules/gr12-modifiers.test.js`; the full invariant sweep
+  (every modifier × every Lucide icon it applies to × 16/20/24 px ×
+  weight −0.25/0/+0.25) is `node topology/gr12_sweep.js`.
+- **Open:** sharp (square-cap) generated marks may need to be
+  master-driven instead of generated.
+
 
 ## Roles vocabulary (source files)
 

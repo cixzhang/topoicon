@@ -20,19 +20,19 @@ test('GR12: the knockout is at least one stroke wide on every side of the mark',
     for (const [name, mod] of CASES) {
       const out = run(name, mod, { weight });
       const g = out.geometry;
-      if (g.kind === 'dot') assert.ok(g.knockoutR - g.r >= out.stroke - 1e-9, name);
-      else assert.ok((g.knockoutWidth - g.width) / 2 >= Math.min(out.stroke, g.width) - 1e-9, name);
+      if (g.kind === 'dot') assert.ok(g.knockoutR - g.r >= out.baseStroke - 1e-9, name);
+      else assert.ok((g.knockoutWidth - g.width) / 2 >= out.baseStroke - 1e-9, name);
       assert.match(out.svg, /<mask id="[^"]+"/);
     }
   }
 });
 
-test('GR12: the visible mark stays inside the 24x24 frame', () => {
+test('GR12: the visible mark keeps a 1u margin inside the 24x24 frame', () => {
   for (const size of [16, 20, 24]) {
     for (const weight of [0, 1]) {
       for (const [name, mod] of CASES) {
         const b = run(name, mod, { size, weight }).bounds;
-        assert.ok(b[0] >= 0 && b[1] >= 0 && b[2] <= 24 && b[3] <= 24,
+        assert.ok(b[0] >= 1 - 1e-9 && b[1] >= 1 - 1e-9 && b[2] <= 23 + 1e-9 && b[3] <= 23 + 1e-9,
           `${name}/${mod} at ${size}px w${weight}: ${b}`);
       }
     }
@@ -82,12 +82,42 @@ test('GR12: level is a CSS clip driven by --icon-level', () => {
   assert.throws(() => run('minus', 'level'), /hole/);
 });
 
-test('GR12: a heavy weight clamps the level gap and flags it', () => {
+test('GR12: the level fill is at least one stroke thick; its gap is the base stroke unless clamped and flagged', () => {
   assert.deepEqual(run('battery', 'level', { weight: 0 }).flags, []);
-  const heavy = run('battery', 'level', { weight: 1 });
-  assert.ok(heavy.flags.some((f) => f.code === 'level-gap-clamped'));
-  const r = heavy.geometry.rect;
-  assert.ok(Math.min(r[2] - r[0], r[3] - r[1]) >= heavy.stroke - 1e-9);
+  for (const size of [16, 20, 24]) {
+    for (const weight of [0, 0.5, 1, 1.5]) {
+      const out = run('battery', 'level', { weight, size });
+      const r = out.geometry.rect;
+      const clamped = out.flags.some((f) => f.code === 'level-gap-clamped');
+      assert.ok(Math.min(r[2] - r[0], r[3] - r[1]) >= M._fitStrokeWidth(out.stroke, size) - 1e-9, `${size}px w${weight}`);
+      assert.ok(clamped || out.geometry.gap >= out.baseStroke - 1e-9, `${size}px w${weight}`);
+    }
+  }
+});
+
+test('GR12: every modifier x Lucide icon x 16/20/24 px x weight -0.25/0/+0.25 keeps the frame margin, a pixel-snapped gap >= the base stroke, and no slivers', { timeout: 900000 }, async () => {
+  const S = require(path.join(TOPO, 'gr12_sweep.js'));
+  const full = process.env.GR12_FULL_SWEEP === '1';
+  const names = Object.keys(model.icons).filter((_, i) => full || i % 20 === 0);
+  const r = full ? await S.sweepParallel(path.join(TOPO, 'modifiers.js'))
+    : S.sweep(path.join(TOPO, 'modifiers.js'), { names });
+  assert.ok(r.counts.cases > (full ? 100000 : 5000), `cases ${r.counts.cases}`);
+  assert.equal(r.counts.violations, 0, JSON.stringify(r.examples.slice(0, 5)));
+});
+
+test('GR12: the gap follows the base stroke, not the weighted stroke', () => {
+  for (const size of [16, 20, 24]) {
+    const thin = run('bell', 'slash', { size, weight: -0.25 }).geometry;
+    const heavy = run('bell', 'slash', { size, weight: 1 }).geometry;
+    assert.equal(heavy.gap, thin.gap, `${size}px`);
+    assert.ok(heavy.width > thin.width, 'the mark itself follows the weight');
+  }
+});
+
+test('GR12: slivers left by a knockout are removed', () => {
+  const out = run('calendar', 'plus', { size: 24, weight: 0.25 });
+  assert.ok(out.flags.some((f) => f.code === 'slivers-removed'));
+  assert.match(out.svg, /<mask [^>]*>.*<rect x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+" fill="black"\/>/);
 });
 
 test('GR12: an unknown modifier is refused', () => {

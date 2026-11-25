@@ -33,7 +33,15 @@
   var MODIFIERS = ['slash', 'badge', 'plus', 'minus', 'check', 'x', 'level'];
   var SMALL_DETAIL_STROKES = 2; // a loop narrower than 2 strokes is detail
   var COVER_FRACTION = 0.5;     // a loop half inside a knockout is covered
+  var MARGIN = 1;              // u; marks keep the base icon's own padding
+  var MAX_SLIVER_RECTS = 256;  // perf cap for sliver removal
   var idCounter = 0;
+
+  function resolveRaster() {
+    if (global.TopoModifierRaster) return global.TopoModifierRaster;
+    if (typeof require === 'function') return require('./modifier-raster.js');
+    throw new Error('TopoModifierRaster (topology/modifier-raster.js) is required');
+  }
 
   function round2(v) {
     var r = Math.round(v * 100) / 100;
@@ -135,12 +143,24 @@
     check: [[[-1, 0.05], [-0.3, 0.75], [1, -0.6]]]
   };
 
-  function strokeOf(base, critical) {
-    var s = (critical && typeof critical.stroke_u === 'number')
+  // The base stroke (unweighted) sets the knockout gap; the mark stroke
+  // (weighted) matches the icon's visible weight.
+  function baseStrokeOf(critical) {
+    return (critical && typeof critical.stroke_u === 'number')
       ? critical.stroke_u : DEFAULT_STROKE;
-    var delta = (typeof base.delta === 'number') ? base.delta : 0;
-    return s + 2 * delta;
   }
+  function markStrokeOf(base, critical) {
+    var delta = (typeof base.delta === 'number') ? base.delta : 0;
+    return baseStrokeOf(critical) + 2 * delta;
+  }
+
+  // Pixel clamp: a gap is at least `g` and a whole number of pixels.
+  function fitGap(g, size) {
+    var px = size / GRID;
+    return Math.max(1, Math.ceil(g * px - 1e-9)) / px;
+  }
+  function snapUp(v, size) { var px = size / GRID; return Math.ceil(v * px - 1e-9) / px; }
+  function snapDown(v, size) { var px = size / GRID; return Math.floor(v * px + 1e-9) / px; }
 
   function lineSVG(strokes, width, attrs) {
     return strokes.map(function (line) {
@@ -152,41 +172,65 @@
     }).join('');
   }
 
-  // Geometry of one modifier, in 24u coordinates.
-  function geometry(modifier, stroke, size, opts) {
+  // Geometry of one modifier, in 24u coordinates, pixel-clamped at `size`
+  // and edge-guarded: the visible mark stays inside [MARGIN, 24 - MARGIN].
+  function geometry(modifier, markStroke, baseStroke, size, opts) {
     var cap = (opts.roundness === undefined || opts.roundness >= 0.5)
       ? 'round' : 'square';
+    var px = size / GRID;
+    var w = fitStrokeWidth(markStroke, size);
+    var gap = fitGap(baseStroke, size);
+    var flags = [];
+    var g;
     if (modifier === 'slash') {
       // Lucide's "off" bar runs (2, 2) to (22, 22). A heavy stroke moves
-      // the ends inward so the cap stays inside the frame (GR6).
-      var capReach = (cap === 'round') ? stroke / 2 : stroke * Math.SQRT2 / 2;
-      var e = Math.max(2, capReach);
-      var a = [e, e], b = [GRID - e, GRID - e];
-      return { kind: 'strokes', strokes: [[a, b]], width: stroke,
-               knockoutWidth: stroke * 3, cap: cap };
-    }
-    if (modifier === 'badge') {
-      var r = opts.badgeRadius || 3;
-      var cx = GRID - 2 - r, cy = 2 + r;
-      return { kind: 'dot', cx: cx, cy: cy, r: r, knockoutR: r + stroke };
-    }
-    if (GLYPHS[modifier]) {
-      var w = fitStrokeWidth(stroke, size);
-      var arm = opts.overlayArm || 3;
-      var centre = GRID - 2 - w / 2 - arm;
-      var gx = fitCentre(centre, w, size), gy = fitCentre(centre, w, size);
-      var px = size / GRID;
-      var armFit = Math.max(1, Math.round(arm * px)) / px;
-      var strokes = GLYPHS[modifier].map(function (line) {
-        return line.map(function (p) {
-          return [gx + p[0] * armFit, gy + p[1] * armFit];
+      // the ends inward so the cap keeps the margin.
+      var capReach = (cap === 'round') ? w / 2 : w * Math.SQRT2 / 2;
+      var e = snapUp(Math.max(2, MARGIN + capReach), size);
+      g = { kind: 'strokes', strokes: [[[e, e], [GRID - e, GRID - e]]],
+            width: w, gap: gap, knockoutWidth: w + 2 * gap, cap: cap };
+    } else if (modifier === 'badge') {
+      var rpx = Math.max(1, Math.round((opts.badgeRadius || 3) * px));
+      var r = rpx / px;
+      // Top-right corner, two units in from the frame, on whole pixels.
+      var cx = (GRID - 2) - r, cy = 2 + r;
+      g = { kind: 'dot', cx: cx, cy: cy, r: r, gap: gap, knockoutR: r + gap };
+    } else if (GLYPHS[modifier]) {
+      var armFit = Math.max(1, Math.round((opts.overlayArm || 3) * px)) / px;
+      var make = function (arm) {
+        var centre = GRID - 2 - w / 2 - arm;
+        var c = fitCentre(centre, w, size);
+        return { kind: 'strokes', width: w, gap: gap,
+          knockoutWidth: w + 2 * gap, cap: cap, centre: [c, c], arm: arm,
+          strokes: GLYPHS[modifier].map(function (line) {
+            return line.map(function (p) { return [c + p[0] * arm, c + p[1] * arm]; });
+          }) };
+      };
+      g = make(armFit);
+      // Edge guard: shift inward by whole pixels, then shrink the arm.
+      var over = markBounds(g)[2] - (GRID - MARGIN);
+      if (over > 1e-9) {
+        var shift = snapUp(over, size);
+        g.centre = [g.centre[0] - shift, g.centre[1] - shift];
+        g.strokes = g.strokes.map(function (l) {
+          return l.map(function (p) { return [p[0] - shift, p[1] - shift]; });
         });
-      });
-      return { kind: 'strokes', strokes: strokes, width: w,
-               knockoutWidth: w * 3, cap: cap, centre: [gx, gy],
-               arm: armFit };
+        flags.push({ code: 'mark-moved-inward', by: round2(shift) });
+      }
+      while (markBounds(g)[0] < MARGIN - 1e-9 && g.arm - 1 / px >= 1 / px) {
+        g = make(g.arm - 1 / px);
+        flags.push({ code: 'mark-shrunk', arm: round2(g.arm) });
+      }
+    } else {
+      return null;
     }
-    return null;
+    var b = markBounds(g);
+    if (b[0] < MARGIN - 1e-9 || b[1] < MARGIN - 1e-9
+        || b[2] > GRID - MARGIN + 1e-9 || b[3] > GRID - MARGIN + 1e-9) {
+      flags.push({ code: 'mark-does-not-fit' });
+    }
+    g.flags = flags;
+    return g;
   }
 
   // Visible bounds of a modifier mark (caps and dot included).
@@ -231,6 +275,14 @@
     return flags;
   }
 
+  function rectsSVG(rects) {
+    return rects.map(function (r) {
+      return '<rect x="' + round2(r[0]) + '" y="' + round2(r[1])
+        + '" width="' + round2(r[2] - r[0]) + '" height="'
+        + round2(r[3] - r[1]) + '" fill="black"/>';
+    }).join('');
+  }
+
   function splitSVG(svg) {
     var open = svg.match(/^<svg[^>]*>/)[0];
     var inner = svg.slice(open.length, svg.lastIndexOf('</svg>'));
@@ -252,7 +304,9 @@
       colors: colors, title: opts.title });
     var variants = opts.icon.variants || opts.icon;
     var master = variants[base.variant] || variants.outline;
-    var stroke = strokeOf(base, master && master.critical);
+    var critical = master && master.critical;
+    var baseStroke = baseStrokeOf(critical);
+    var stroke = markStrokeOf(base, critical);
     var parts = splitSVG(base.svg);
     var baseInner = parts.inner;
     var title = '';
@@ -263,8 +317,9 @@
     }).join('');
     var loops = loopsOfD(dAll);
     var id = (opts.idPrefix || 'topo-mod') + '-' + (++idCounter);
-    var out = { modifier: modifier, stroke: stroke, size: size, flags: [],
-                base: base, geometry: null };
+    var out = { modifier: modifier, stroke: stroke, baseStroke: baseStroke,
+                size: size, flags: [], base: base, geometry: null,
+                loops: loops, margin: MARGIN };
 
     if (modifier === 'level') {
       // The cavity is the master's largest hole (exact structure, before
@@ -282,12 +337,26 @@
       // The weighted cavity is the master's hole moved inward by the
       // weight offset. The gap to the ink is one stroke, clamped (and
       // flagged) when the fill would be thinner than one stroke.
+      // The weighted cavity is the master's hole moved inward by the
+      // weight offset. The gap to the ink is the base stroke on whole
+      // pixels; it shrinks by whole pixels (flagged) only when the fill
+      // would be thinner than one mark stroke. Fill edges are on pixels.
       var delta = (typeof base.delta === 'number') ? base.delta : 0;
-      var room = Math.min(cb[2] - cb[0], cb[3] - cb[1]) - 2 * delta;
-      var gap = Math.min(stroke, Math.max(0, (room - stroke) / 2));
-      if (gap < stroke) out.flags.push({ code: 'level-gap-clamped', gap: round2(gap) });
-      var inset = delta + gap;
-      var fill = [cb[0] + inset, cb[1] + inset, cb[2] - inset, cb[3] - inset];
+      var pxl = size / GRID;
+      var wc = [cb[0] + delta, cb[1] + delta, cb[2] - delta, cb[3] - delta];
+      var gap = fitGap(baseStroke, size);
+      var minFill = fitStrokeWidth(stroke, size);
+      var fill;
+      for (;;) {
+        fill = [snapUp(wc[0] + gap, size), snapUp(wc[1] + gap, size),
+                snapDown(wc[2] - gap, size), snapDown(wc[3] - gap, size)];
+        if (Math.min(fill[2] - fill[0], fill[3] - fill[1]) >= minFill - 1e-9
+            || gap <= 1 / pxl + 1e-9) break;
+        gap -= 1 / pxl;
+      }
+      if (gap < baseStroke - 1e-9) {
+        out.flags.push({ code: 'level-gap-clamped', gap: round2(gap) });
+      }
       if (fill[2] - fill[0] <= 0 || fill[3] - fill[1] <= 0) {
         throw new Error('level cavity has no room for a fill at this weight');
       }
@@ -297,7 +366,8 @@
       var lv = (typeof opts.level === 'number') ? opts.level : 1;
       lv = Math.max(0, Math.min(1, lv));
       var rx = Math.min(stroke / 2, (fill[3] - fill[1]) / 2);
-      out.geometry = { kind: 'level', rect: fill, rx: rx };
+      out.geometry = { kind: 'level', rect: fill, rx: rx, gap: gap };
+      out.bounds = fill.slice();
       // The clip reads --icon-level; the style attribute sets a default.
       var levelRect = '<rect x="' + round2(fill[0]) + '" y="' + round2(fill[1])
         + '" width="' + round2(fill[2] - fill[0]) + '" height="'
@@ -314,20 +384,49 @@
       return out;
     }
 
-    var g = geometry(modifier, stroke, size, opts);
+    var g = geometry(modifier, stroke, baseStroke, size, opts);
     out.geometry = g;
     out.bounds = markBounds(g);
-    out.flags = flagsFor(modifier, g, loops, stroke);
+    out.flags = g.flags.concat(flagsFor(modifier, g, loops, stroke));
+    // No slivers or fragments: ink the knockout leaves that is thinner than
+    // 0.5 px, or smaller than one stroke squared, is knocked out too (whole
+    // sample cells, so the cut is exact at this size).
+    var raster = resolveRaster();
+    var extra = [];
+    var removed = 0;
+    // Each cell grows by one sample on every side, so the partly covered
+    // pixels at the piece's edge go too (no anti-aliased residue). A removal
+    // can leave a new small piece, so repeat (at most 4 passes).
+    for (var pass = 0; pass < 4; pass++) {
+      g.extra = extra;
+      var found = raster.slivers(loops, g, size, stroke * stroke);
+      if (!found.slivers.length) break;
+      var grow = found.pitch;
+      found.slivers.forEach(function (sl) {
+        raster.cellsToRects(sl.cells, found.pitch).forEach(function (r) {
+          extra.push([r[0] - grow, r[1] - grow, r[2] + grow, r[3] + grow]);
+        });
+      });
+      removed += found.slivers.length;
+    }
+    if (extra.length > MAX_SLIVER_RECTS) {
+      out.flags.push({ code: 'slivers-not-removed', rects: extra.length });
+      extra = [];
+    } else if (removed) {
+      out.flags.push({ code: 'slivers-removed', count: removed });
+    }
+    g.extra = extra;
     var knock, mark;
     if (g.kind === 'dot') {
       knock = '<circle cx="' + round2(g.cx) + '" cy="' + round2(g.cy)
-        + '" r="' + round2(g.knockoutR) + '" fill="black"/>';
+        + '" r="' + round2(g.knockoutR) + '" fill="black"/>' + rectsSVG(extra);
       mark = '<circle cx="' + round2(g.cx) + '" cy="' + round2(g.cy)
         + '" r="' + round2(g.r) + '" fill="' + escAttr(colors.badge || ink)
         + '"/>';
     } else {
       var lineAttrs = 'stroke-linecap="' + g.cap + '" stroke-linejoin="round"';
-      knock = lineSVG(g.strokes, g.knockoutWidth, 'stroke="black" ' + lineAttrs);
+      knock = lineSVG(g.strokes, g.knockoutWidth, 'stroke="black" ' + lineAttrs)
+        + rectsSVG(extra);
       mark = lineSVG(g.strokes, g.width, 'stroke="' + escAttr(ink) + '" '
         + lineAttrs);
     }
@@ -341,12 +440,14 @@
   var api = {
     render: render,
     MODIFIERS: MODIFIERS,
+    MARGIN: MARGIN,
     // Internals exposed for tests (not part of the public API):
     _loopsOfD: loopsOfD,
     _geometry: geometry,
     _markBounds: markBounds,
     _fitStrokeWidth: fitStrokeWidth,
-    _fitCentre: fitCentre
+    _fitCentre: fitCentre,
+    _fitGap: fitGap
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
