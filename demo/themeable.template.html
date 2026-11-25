@@ -338,7 +338,8 @@ document.getElementById('duo').onchange = e => { S.duo = e.target.checked; rende
 document.getElementById('wash').oninput = e => { S.wash = e.target.value; render(); };
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => animate(Object.assign({}, S, {fill: +b.dataset.fill}), 360));
 const hash = new URLSearchParams(location.hash.slice(1));
-if (hash.get('preset') && PRESETS[hash.get('preset')]) { S = Object.assign({}, PRESETS[hash.get('preset')]); fillT = S.fill; }
+if (hash.get('preset') && PRESETS[hash.get('preset')]) { S = Object.assign({}, PRESETS[hash.get('preset')]); fillT = S.fill;
+  pz.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === hash.get('preset'))); }
 for (const k of ['weight', 'round', 'size']) if (hash.get(k)) S[k] = +hash.get(k);
 if (hash.get('fill')) fillT = +hash.get('fill');
 if (hash.get('duo')) S.duo = hash.get('duo') === '1';
