@@ -11,6 +11,11 @@
  *       clamped by the critical caps (delta_max_u hard, delta_vis_u at
  *       small sizes). Miter-join offsetter, no boolean cleanup — see
  *       LIMITATIONS below.
+ *   (a2) roundness below the authored value (GR10): select the
+ *       authored sharp anchor, or blend two anchors; no anchor renders
+ *       the as-drawn master and flags it.
+ *   (b2) roundness above the authored value (GR10): fillet hard
+ *       corners, per part; protected parts and dots keep their loops.
  *   (c) size (opsz): omit features whose critical.deaths entry has
  *       size_px > requested size (dead holes omitted; dead island surfaces
  *       omitted). Gap/notch deaths are NOT applied — merging/closing needs
@@ -243,7 +248,7 @@
   function decodeMaster(master, loops, quant) {
     // v1-shaped master out, for a v1 or v2 master in. Always returns a
     // fresh object (safe to mutate); v1 input is cloned, not aliased.
-    return {
+    var out = {
       surfaces: master.surfaces.map(function (s) {
         var c = { outer: resolveLoop(s.outer, loops, quant),
                   holes: s.holes.map(function (h) {
@@ -252,10 +257,28 @@
         if (s.depth !== undefined) c.depth = s.depth;
         if (s.opacity !== undefined) c.opacity = s.opacity;
         if (s.role !== undefined) c.role = s.role;
+        copyRoundTags(s, c);
         return c;
       }),
       critical: decodeCritical(master.critical || null)
     };
+    copyRoundTags(master, out);
+    if (Array.isArray(master.anchors)) {
+      out.anchors = master.anchors.map(function (a) {
+        return decodeMaster(a, loops, quant);
+      });
+    }
+    return out;
+  }
+
+  function copyRoundTags(from, to) {
+    // GR10 tags: axes ({roundness} of an authored master), round: false
+    // (opt out of the axis), role (a GR3 role such as 'protected').
+    if (from.axes && typeof from.axes.roundness === 'number') {
+      to.axes = { roundness: from.axes.roundness };
+    }
+    if (from.round === false) to.round = false;
+    if (from.role !== undefined) to.role = from.role;
   }
 
   function decodeColoring(coloring, loops, quant) {
@@ -598,6 +621,561 @@
   }
 
   // ------------------------------------------------------------------
+  // Roundness (GR10): a theme axis from sharp (0) to round (1).
+  //
+  // The as-drawn master is the anchor at its authored roundness
+  // (axes.roundness, default 0.5). A request equal to it changes
+  // nothing.
+  //   - Sharper: authored anchors only. A designer draws a sharp master
+  //     (master.anchors[i], axes {roundness: 0}); it renders exactly at
+  //     its value. Between two anchors, the renderer blends their loops:
+  //     point to point when the masters are point-compatible, else with
+  //     the animator's pairing when they have the same structure, else
+  //     it snaps to the nearer anchor. Without a sharp
+  //     anchor the as-drawn master renders unchanged, with a flag.
+  //     Nothing is generated on this side.
+  //   - Rounder: generated. A hard corner (an isolated vertex that
+  //     turns more than 25 degrees) gets a fillet of radius
+  //     r = 1.6u x (amount past the authored value, scaled to 0..1).
+  //     The cut-back along each edge is min(r / tan(half interior
+  //     angle), 0.45 x the straight run on the shorter side). Outer
+  //     loops and holes both change. Protected parts (dots, parts
+  //     tagged round: false or role 'protected') keep their loops.
+  //
+  // Every fillet passes guards, else its corner keeps its points: it
+  // stays inside the 24x24 frame, crosses no loop, and its clearance to
+  // every other loop (and to the far parts of its own loop) does not
+  // fall below min(the clearance before, one stroke). The loop count
+  // never changes, so surface and hole counts stay the same.
+  // ------------------------------------------------------------------
+
+  var DEG = Math.PI / 180;
+  var DEFAULT_AUTHORED_ROUNDNESS = 0.5; // unmarked masters: "as drawn"
+  var ROUND_MAX_U = 1.6;          // fillet radius at full rounding
+  var CORNER_MIN_TURN = 25 * DEG; // a vertex turning more is a corner
+  var CORNER_NEIGHBOR_TURN = 8 * DEG; // ...unless a neighbor also turns
+  var ARC_MAX_STEP_U = 1;         // arc samples are closer than this
+  var ARC_MIN_TURN = 1.5 * DEG;   // smaller turns are straight
+  var ARC_MIN_TOTAL = 15 * DEG;   // smaller total turns are not arcs
+  var RUN_MAX_TURN = 10 * DEG;    // a straight run ends past this turn
+  var NEEDLE_TURN = 170 * DEG;    // sharper corners are needles
+  var EDGE_SHARE = 0.45;          // fillet cut-back cap, share of run
+  var MIN_STEP_U = 0.03;          // closer new points are dropped
+  var BASE_STROKE_U = 2;          // stroke of the 24u grid at weight 0
+
+  function vertexTurns(pts) {
+    var n = pts.length;
+    var turns = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var a = pts[(i - 1 + n) % n], p = pts[i], b = pts[(i + 1) % n];
+      var e1x = p[0] - a[0], e1y = p[1] - a[1];
+      var e2x = b[0] - p[0], e2y = b[1] - p[1];
+      turns[i] = Math.atan2(e1x * e2y - e1y * e2x, e1x * e2x + e1y * e2y);
+    }
+    return turns;
+  }
+
+  function classifyVertices(pts, turns) {
+    // 'corner' | 'arc' | null per vertex. A sharp turn next to another
+    // turn less than ARC_MAX_STEP_U away is part of a tight arc.
+    var n = turns.length;
+    function near(a, b) {
+      return Math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1]) < ARC_MAX_STEP_U;
+    }
+    var kind = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var t = turns[i], at = Math.abs(t);
+      kind[i] = null;
+      if (at < ARC_MIN_TURN) continue;
+      if (at >= CORNER_MIN_TURN) {
+        var tp = turns[(i - 1 + n) % n], tn = turns[(i + 1) % n];
+        var paired = (tp * t > 0 && Math.abs(tp) >= CORNER_NEIGHBOR_TURN
+                      && near(i, (i - 1 + n) % n))
+          || (tn * t > 0 && Math.abs(tn) >= CORNER_NEIGHBOR_TURN && near(i, (i + 1) % n));
+        if (!paired) { kind[i] = 'corner'; continue; }
+      }
+      kind[i] = 'arc';
+    }
+    return kind;
+  }
+
+  function arcRuns(turns, kind) {
+    // Maximal cyclic runs of same-direction arc vertices, as
+    // {start, count, total}. A loop that is all arc is one closed run.
+    var n = turns.length;
+    var runs = [];
+    var begin = -1;
+    for (var i = 0; i < n; i++) {
+      if (kind[i] !== 'arc') { begin = i; break; }
+    }
+    if (begin < 0) {
+      var sum = 0, sameSign = true;
+      for (var c = 0; c < n; c++) {
+        sum += turns[c];
+        if (turns[c] * turns[0] <= 0) sameSign = false;
+      }
+      if (sameSign) runs.push({ start: 0, count: n, total: sum, closed: true });
+      return runs;
+    }
+    var cur = null;
+    for (var k = 1; k <= n; k++) {
+      var v = (begin + k) % n;
+      var isArc = kind[v] === 'arc' && k < n;
+      if (isArc && cur && turns[v] * cur.total > 0) {
+        cur.count++; cur.total += turns[v];
+        continue;
+      }
+      if (cur && Math.abs(cur.total) >= ARC_MIN_TOTAL) runs.push(cur);
+      cur = isArc ? { start: v, count: 1, total: turns[v], closed: false } : null;
+    }
+    return runs;
+  }
+
+  function walkRun(pts, turns, kind, i, dir) {
+    // Walk from vertex i along a straight run; stop at the next
+    // feature or once the run has turned RUN_MAX_TURN. Returns the run
+    // length and the number of vertices passed.
+    var n = pts.length;
+    var len = 0, acc = 0, prev = i;
+    for (var step = 1; step < n; step++) {
+      var j = ((i + dir * step) % n + n) % n;
+      len += Math.hypot(pts[j][0] - pts[prev][0], pts[j][1] - pts[prev][1]);
+      if (kind[j] !== null) return { len: len, count: step, end: j };
+      acc += turns[j];
+      if (Math.abs(acc) > RUN_MAX_TURN) return { len: len, count: step, end: j };
+      prev = j;
+    }
+    return { len: len, count: n - 1, end: i };
+  }
+
+  function pointAlong(pts, i, dir, d) {
+    // The point at path distance d from vertex i, and the vertices
+    // closer than d (they are replaced).
+    var n = pts.length;
+    var passed = [];
+    var prev = pts[i], left = d;
+    for (var step = 1; step < n; step++) {
+      var j = ((i + dir * step) % n + n) % n;
+      var q = pts[j];
+      var len = Math.hypot(q[0] - prev[0], q[1] - prev[1]);
+      if (len >= left) {
+        var f = len > 0 ? left / len : 0;
+        return { pt: [prev[0] + (q[0] - prev[0]) * f,
+                      prev[1] + (q[1] - prev[1]) * f], passed: passed };
+      }
+      left -= len;
+      passed.push(j);
+      prev = q;
+    }
+    return null;
+  }
+
+  function cornerCurve(t0, c, t1, exponent, steps) {
+    // Superellipse quadrant from t0 to t1 inside the corner c, in the
+    // affine frame of the corner's legs. Exponent 2 is an ellipse
+    // (a circle for a right corner with equal legs); larger exponents
+    // move the curve toward the corner.
+    var out = [];
+    var u0 = t0[0] - c[0], u1 = t0[1] - c[1];
+    var v0 = t1[0] - c[0], v1 = t1[1] - c[1];
+    for (var k = 0; k <= steps; k++) {
+      var phi = (k / steps) * Math.PI / 2;
+      var x = Math.pow(Math.max(0, Math.cos(phi)), 2 / exponent);
+      var y = Math.pow(Math.max(0, Math.sin(phi)), 2 / exponent);
+      out.push([c[0] + (1 - y) * u0 + (1 - x) * v0,
+                c[1] + (1 - y) * u1 + (1 - x) * v1]);
+    }
+    return out;
+  }
+
+  function loopSegments(pts) {
+    var segs = [];
+    for (var k = 0; k < pts.length; k++) {
+      var a = pts[k], b = pts[(k + 1) % pts.length];
+      segs.push([a[0], a[1], b[0], b[1],
+                 Math.min(a[0], b[0]), Math.min(a[1], b[1]),
+                 Math.max(a[0], b[0]), Math.max(a[1], b[1])]);
+    }
+    return segs;
+  }
+
+  function pointSegDist(px, py, s) {
+    var dx = s[2] - s[0], dy = s[3] - s[1];
+    var l2 = dx * dx + dy * dy;
+    var t = l2 > 0 ? ((px - s[0]) * dx + (py - s[1]) * dy) / l2 : 0;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    return Math.hypot(px - s[0] - t * dx, py - s[1] - t * dy);
+  }
+
+  function clearance(points, segsByLoop, li, skipFrom, skipCount, cap) {
+    // Smallest distance from the polyline points to each loop, capped
+    // at cap (one entry per loop).
+    // Same-loop segments in the cyclic window [skipFrom, +skipCount)
+    // are the feature's own neighborhood and do not count.
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+      if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+    }
+    x0 -= cap; y0 -= cap; x1 += cap; y1 += cap;
+    var own = loopSegments(points);
+    own.pop(); // points are an open polyline
+    var result = [];
+    for (var L = 0; L < segsByLoop.length; L++) {
+      var best = cap;
+      var segs = segsByLoop[L];
+      var n = segs.length;
+      for (var k = 0; k < n; k++) {
+        var s = segs[k];
+        if (s[6] < x0 || s[4] > x1 || s[7] < y0 || s[5] > y1) continue;
+        if (L === li && ((k - skipFrom) % n + n) % n < skipCount) continue;
+        for (var q = 0; q < points.length; q++) {
+          var d = pointSegDist(points[q][0], points[q][1], s);
+          if (d < best) best = d;
+        }
+        // Both directions: a sharp vertex of the other loop can come
+        // close to a new segment between two new points.
+        for (var o = 0; o < own.length; o++) {
+          var e = pointSegDist(s[0], s[1], own[o]);
+          if (e < best) best = e;
+        }
+      }
+      result.push(best);
+    }
+    return result;
+  }
+
+  function insideFrame(points) {
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (p[0] < 0 || p[1] < 0 || p[0] > GRID || p[1] > GRID) return false;
+    }
+    return true;
+  }
+
+  function guardOk(oldPts, newPts, segs, li, skipFrom, skipCount, stroke) {
+    // segs.before: every loop as it entered this step; segs.now: with
+    // the loops changed so far, so two changes cannot add up.
+    if (!insideFrame(newPts) && insideFrame(oldPts)) return false;
+    // Per loop, so a wide gap on one side cannot hide a narrowed gap
+    // on the other.
+    var before = clearance(oldPts, segs.before, li, skipFrom, skipCount, stroke);
+    var after = clearance(newPts, segs.now, li, skipFrom, skipCount, stroke);
+    for (var L = 0; L < after.length; L++) {
+      if (after[L] < Math.min(before[L], stroke) - 1e-6) return false;
+    }
+    return true;
+  }
+
+  function strictCross(p, q, s) {
+    // Proper crossing only: touching at an end point does not count.
+    function orient(ax, ay, bx, by, cx, cy) {
+      return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    }
+    var o1 = orient(p[0], p[1], q[0], q[1], s[0], s[1]);
+    var o2 = orient(p[0], p[1], q[0], q[1], s[2], s[3]);
+    var o3 = orient(s[0], s[1], s[2], s[3], p[0], p[1]);
+    var o4 = orient(s[0], s[1], s[2], s[3], q[0], q[1]);
+    return o1 * o2 < -1e-12 && o3 * o4 < -1e-12;
+  }
+
+  function sharesVertex(s, p, q) {
+    return (s[0] === p[0] && s[1] === p[1]) || (s[2] === p[0] && s[3] === p[1])
+      || (s[0] === q[0] && s[1] === q[1]) || (s[2] === q[0] && s[3] === q[1]);
+  }
+
+  function crossesAny(poly, segs, li, pts, replaced, accepted) {
+    // True when the polyline properly crosses a segment of any loop.
+    // Same-loop segments that touch a replaced vertex are skipped: the
+    // polyline replaces them.
+    var n = pts.length;
+    for (var a = 0; a + 1 < poly.length; a++) {
+      var p = poly[a], q = poly[a + 1];
+      var x0 = Math.min(p[0], q[0]), x1 = Math.max(p[0], q[0]);
+      var y0 = Math.min(p[1], q[1]), y1 = Math.max(p[1], q[1]);
+      for (var L = 0; L < segs.length; L++) {
+        var list = segs[L];
+        for (var k = 0; k < list.length; k++) {
+          var s = list[k];
+          if (s[6] < x0 || s[4] > x1 || s[7] < y0 || s[5] > y1) continue;
+          if (L === li && (replaced[k] || replaced[(k + 1) % n])) continue;
+          if (strictCross(p, q, s)) return true;
+          // A touch rounds into a crossing at 0.01u, so it counts too.
+          // The polyline's two end points on each side lie on the kept
+          // loop by construction, so only the inner points count.
+          if (a > 1 && a < poly.length - 2 && pointSegDist(p[0], p[1], s) < MIN_STEP_U
+              && !(L === li && sharesVertex(s, poly[0], poly[poly.length - 1]))) return true;
+        }
+      }
+      // Curves already accepted on this loop: two close corners must
+      // not fold over each other.
+      for (var e = 0; e < accepted.length; e++) {
+        var acc = accepted[e];
+        for (var t = 0; t + 1 < acc.length; t++) {
+          var u = acc[t], w = acc[t + 1];
+          var us = [u[0], u[1], w[0], w[1]];
+          if (strictCross(p, q, us)) return true;
+          if (a > 1 && a < poly.length - 2 && pointSegDist(p[0], p[1], us) < MIN_STEP_U
+              && !sharesVertex(us, poly[0], poly[poly.length - 1])) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function editPolyline(pts, verts, curve) {
+    // The replaced vertex set, and the curve joined to the kept
+    // vertices on both sides.
+    var n = pts.length;
+    var replaced = {};
+    verts.forEach(function (v) { replaced[v] = true; });
+    var before = -1, after = -1;
+    verts.forEach(function (v) {
+      if (!replaced[(v - 1 + n) % n]) before = (v - 1 + n) % n;
+      if (!replaced[(v + 1) % n]) after = (v + 1) % n;
+    });
+    var poly = curve.slice();
+    if (before >= 0) poly.unshift(pts[before]);
+    if (after >= 0) poly.push(pts[after]);
+    return { replaced: replaced, poly: poly };
+  }
+
+  function roundLoop(pts, li, segsByLoop, opts) {
+    // Fillets the hard corners of one loop. Returns {loop, changed,
+    // held}. opts: {radius, stroke}.
+    var n = pts.length;
+    var res = { loop: pts, changed: 0, held: 0 };
+    if (n < 4) return res;
+    var turns = vertexTurns(pts);
+    var kind = classifyVertices(pts, turns);
+    var edits = []; // {verts: [...], points: [...]}
+    var accepted = []; // joined polylines of the accepted edits
+    function window(fromV, count) {
+      return { from: ((fromV % n) + n) % n, count: Math.min(n, count) };
+    }
+
+    if (opts.radius > 0) {
+      for (var i = 0; i < n; i++) {
+        // A needle (a turn near 180 degrees, left by a miter offset)
+        // has no corner to round.
+        if (kind[i] !== 'corner' || Math.abs(turns[i]) > NEEDLE_TURN) continue;
+        var back = walkRun(pts, turns, kind, i, -1);
+        var fwd = walkRun(pts, turns, kind, i, 1);
+        // A needle at the end of a run lies on the same line: a fillet
+        // next to it leaves a zero-width fold.
+        if (Math.abs(turns[back.end]) > NEEDLE_TURN
+            || Math.abs(turns[fwd.end]) > NEEDLE_TURN) continue;
+        var half = (Math.PI - Math.abs(turns[i])) / 2;
+        var cut = Math.min(opts.radius / Math.tan(half),
+                           EDGE_SHARE * Math.min(back.len, fwd.len));
+        if (!(cut > 1e-3)) continue;
+        var a = pointAlong(pts, i, -1, cut), b = pointAlong(pts, i, 1, cut);
+        if (!a || !b) continue;
+        var curve = cornerCurve(a.pt, pts[i], b.pt, 2, 4);
+        var w = window(i - back.count, back.count + fwd.count);
+        var old = [a.pt, pts[i], b.pt];
+        var fverts = a.passed.concat([i], b.passed);
+        var fe = editPolyline(pts, fverts, curve);
+        if (!guardOk(old, curve, segsByLoop, li, w.from, w.count, opts.stroke)
+            || crossesAny(fe.poly, segsByLoop.now, li, pts, fe.replaced, accepted)) {
+          res.held++;
+          continue;
+        }
+        edits.push({ verts: fverts, points: curve });
+        accepted.push(fe.poly);
+      }
+    }
+    if (!edits.length) return res;
+
+    var owner = new Array(n);
+    edits.forEach(function (e, ei) {
+      e.verts.forEach(function (v) { owner[v] = ei; });
+    });
+    var out = [], emitted = {};
+    for (var o = 0; o < n; o++) {
+      var ei = owner[o];
+      if (ei === undefined) { out.push(pts[o]); continue; }
+      if (emitted[ei]) continue;
+      emitted[ei] = true;
+      // New points closer than MIN_STEP_U to the previous point fold
+      // when path data rounds them to 0.01u.
+      edits[ei].points.forEach(function (p) {
+        var prev = out[out.length - 1];
+        if (prev && Math.hypot(p[0] - prev[0], p[1] - prev[1]) < MIN_STEP_U) return;
+        out.push(p);
+      });
+    }
+    out = cleanLoop(out);
+    if (out.length < 3) return res;
+    res.loop = out;
+    res.changed = edits.length;
+    return res;
+  }
+
+  function roundKeepFlags(master, protectDots) {
+    // true for each surface whose loops must not change: protected
+    // dots (as in offsetMaster), parts tagged round: false, and parts
+    // with role 'protected'.
+    var dots = master.surfaces.map(isDot);
+    var hasBody = dots.indexOf(false) >= 0;
+    return master.surfaces.map(function (s, i) {
+      return s.round === false || s.role === 'protected'
+        || (protectDots !== false && hasBody && dots[i]);
+    });
+  }
+
+  function roundMaster(master, roundness, authored, keep, delta) {
+    // Returns {master, changed, held}. keep: per-surface flags from
+    // roundKeepFlags (indices match the surfaces of master).
+    var opts = { radius: 0,
+                 stroke: Math.max(0.5, BASE_STROKE_U + 2 * (delta || 0)) };
+    if (roundness > authored) {
+      opts.radius = ROUND_MAX_U * (roundness - authored) / Math.max(1e-9, 1 - authored);
+    }
+    var loops = [], where = [];
+    master.surfaces.forEach(function (s, si) {
+      loops.push(s.outer); where.push([si, -1]);
+      s.holes.forEach(function (h, hi) { loops.push(h); where.push([si, hi]); });
+    });
+    var segsBefore = loops.map(loopSegments);
+    var segs = { before: segsBefore, now: segsBefore.slice() };
+    var out = { surfaces: master.surfaces.map(function (s) {
+      var c = { outer: s.outer, holes: s.holes.slice() };
+      if (s.depth !== undefined) c.depth = s.depth;
+      if (s.opacity !== undefined) c.opacity = s.opacity;
+      return c;
+    }), critical: master.critical || null };
+    var changed = 0, held = 0;
+    for (var li = 0; li < loops.length; li++) {
+      var si = where[li][0], hi = where[li][1];
+      if (keep[si]) continue;
+      var r = roundLoop(cleanLoop(loops[li]), li, segs, opts);
+      changed += r.changed; held += r.held;
+      if (!r.changed) continue;
+      segs.now[li] = loopSegments(r.loop);
+      if (hi < 0) out.surfaces[si].outer = r.loop;
+      else out.surfaces[si].holes[hi] = r.loop;
+    }
+    return { master: out, changed: changed, held: held };
+  }
+
+  function authoredRoundness(master) {
+    return (master.axes && typeof master.axes.roundness === 'number')
+      ? master.axes.roundness : DEFAULT_AUTHORED_ROUNDNESS;
+  }
+
+  var _animator = null;
+  function resolveAnimator() {
+    // The animator (topology/animator.js) pairs and aligns the loops of
+    // two masters. It is resolved lazily, like the v3 decoder.
+    if (_animator) return _animator;
+    if (typeof require === 'function') {
+      try { _animator = require('./animator'); } catch (e) { /* fall through */ }
+    }
+    if (!_animator && global.TopoAnimator) _animator = global.TopoAnimator;
+    return _animator;
+  }
+
+  function pointCompatible(a, b) {
+    // Same surfaces, holes and point counts, loop for loop: the masters
+    // were drawn as a compatible pair (as font masters are), so points
+    // blend index to index with no alignment search.
+    if (a.surfaces.length !== b.surfaces.length) return false;
+    for (var i = 0; i < a.surfaces.length; i++) {
+      var sa = a.surfaces[i], sb = b.surfaces[i];
+      if (sa.outer.length !== sb.outer.length || sa.holes.length !== sb.holes.length) return false;
+      for (var h = 0; h < sa.holes.length; h++) {
+        if (sa.holes[h].length !== sb.holes[h].length) return false;
+      }
+    }
+    return true;
+  }
+
+  function lerpMaster(a, b, t) {
+    function lerp(la, lb) {
+      return la.map(function (p, k) {
+        return [p[0] + (lb[k][0] - p[0]) * t, p[1] + (lb[k][1] - p[1]) * t];
+      });
+    }
+    return { surfaces: a.surfaces.map(function (sa, i) {
+      var sb = b.surfaces[i];
+      return { outer: lerp(sa.outer, sb.outer),
+               holes: sa.holes.map(function (h, k) { return lerp(h, sb.holes[k]); }) };
+    }) };
+  }
+
+  function sharpAnchorFor(master, roundness) {
+    // The master for a request below the authored roundness.
+    // Returns {master, mode, flag}: mode 'anchor' (exact), 'blend',
+    // 'snap' or 'none' (no sharp anchor: the as-drawn master).
+    var drawn = authoredRoundness(master);
+    var below = (master.anchors || []).filter(function (a) {
+      return authoredRoundness(a) < drawn;
+    }).sort(function (a, b) { return authoredRoundness(a) - authoredRoundness(b); });
+    if (!below.length) {
+      return { master: master, mode: 'none',
+               flag: 'needs an authored sharp master' };
+    }
+    var lo = null, hi = master;
+    for (var i = 0; i < below.length; i++) {
+      var r = authoredRoundness(below[i]);
+      if (r === roundness) return { master: below[i], mode: 'anchor' };
+      if (r < roundness) lo = below[i];
+      else { hi = below[i]; break; }
+    }
+    if (!lo) return { master: below[0], mode: 'snap', flag: 'below the lowest anchor' };
+    var rLo = authoredRoundness(lo), rHi = authoredRoundness(hi);
+    var t = (roundness - rLo) / (rHi - rLo);
+    var anim = resolveAnimator();
+    var frame = pointCompatible(lo, hi) ? lerpMaster(lo, hi, t)
+      : (anim && anim.sameSignature(lo, hi)) ? anim.morphFrame(lo, hi, t) : null;
+    if (frame) {
+      // Blend frames keep the caps of the nearer anchor; its death
+      // schedule indexes its own loops, so it is left out.
+      var near = t < 0.5 ? lo : hi;
+      var crit = near.critical || master.critical || null;
+      var blended = { surfaces: frame.surfaces, critical: null };
+      if (crit) {
+        blended.critical = {};
+        Object.keys(crit).forEach(function (k) {
+          if (k !== 'deaths') blended.critical[k] = crit[k];
+        });
+      }
+      return { master: blended, mode: 'blend' };
+    }
+    return { master: t < 0.5 ? lo : hi, mode: 'snap',
+             flag: anim ? 'anchors differ in structure; snapped to the nearer anchor'
+                        : 'animator not loaded; snapped to the nearer anchor' };
+  }
+
+  function sharpFeatures(master, protectDots) {
+    // Arcs and rounded corners (runs of small same-direction turns) on
+    // the parts a sharp theme would change. A glyph with any needs an
+    // authored sharp master (GR10 flag).
+    var keep = roundKeepFlags(master, protectDots);
+    var count = 0;
+    master.surfaces.forEach(function (s, si) {
+      if (keep[si]) return;
+      [s.outer].concat(s.holes).forEach(function (loop) {
+        var pts = cleanLoop(loop);
+        if (pts.length < 4) return;
+        var turns = vertexTurns(pts);
+        count += arcRuns(turns, classifyVertices(pts, turns)).length;
+      });
+    });
+    return count;
+  }
+
+  function roundnessFromCSS(value) {
+    // A --icon-roundness value (string or number) -> 0..1, or
+    // undefined when it is empty or not a number.
+    var v = typeof value === 'number' ? value : parseFloat(String(value || '').trim());
+    if (!isFinite(v)) return undefined;
+    return Math.min(1, Math.max(0, v));
+  }
+
+  // ------------------------------------------------------------------
   // Size (opsz): apply the death schedule from critical.deaths.
   // A feature is dead when its death size_px exceeds the requested size.
   // ------------------------------------------------------------------
@@ -875,6 +1453,18 @@
    * @param {number[]} [opts.transform] - affine matrix [a,b,c,d,e,f]
    *   (SVG convention), applied after weight/size. Degenerate matrices
    *   (|det| < 1e-6) throw RangeError.
+   * @param {boolean} [opts.protectDots=true] - keep dots (small,
+   *   compact, hole-free surfaces) the same size when weight changes.
+   * @param {number} [opts.roundness] - GR10 theme axis, 0 (sharp) to 1
+   *   (round); the theme token is --icon-roundness (see
+   *   roundnessFromCSS). Default: the master's authored roundness
+   *   (axes.roundness; 0.5, "as drawn", when the master has none),
+   *   which renders the master unchanged. Sharper values select the
+   *   designer's sharp anchor (master.anchors, axes {roundness: 0}) or
+   *   blend toward it; with no anchor the master renders unchanged and
+   *   result.roundFlag says it needs one. Rounder values fillet hard
+   *   corners after weight, before size and the matrix. Dots and parts
+   *   tagged round: false or role 'protected' never change.
    * @param {Object} [opts.colors] - {ink, wash, washOpacity}.
    *   Defaults: ink 'currentColor', wash '#2563eb', washOpacity 0.45.
    *   colors.secondary paints surfaces whose role is "secondary"
@@ -895,7 +1485,8 @@
    *
    * @returns {Object} {svg, warnings, variant, requestedVariant, size,
    *   weight, delta, deltaRequested, deltaCapped, capReason,
-   *   deadFeatures, surfaces, holes}
+   *   deadFeatures, surfaces, holes, roundness, roundMode, roundFlag,
+   *   roundChanged, roundHeld}
    *   svg is the full <svg> string (viewBox 0 0 24 24, width/height =
    *   size). warnings lists every fallback, clamp and unapplied death.
    */
@@ -1074,7 +1665,29 @@
     }
     master = decodeMaster(master, loops, quant);
     if (coloring) coloring = decodeColoring(coloring, loops, quant);
+    var drawnRoundness = authoredRoundness(master);
+    var roundness = (opts.roundness === undefined || opts.roundness === null)
+      ? drawnRoundness : opts.roundness;
+    if (typeof roundness !== 'number' || !isFinite(roundness)) {
+      throw new TypeError('roundness must be a finite number from 0 (sharp) to 1 (round)');
+    }
+    if (roundness < 0 || roundness > 1) {
+      warnings.push('roundness ' + roundness + ' clamped to 0..1');
+      roundness = Math.min(1, Math.max(0, roundness));
+    }
+    // (a2) Sharper than drawn: an authored anchor, a blend of two, or
+    // the as-drawn master with a flag (GR10).
+    var roundMode = null, roundFlag = null;
+    if (roundness < drawnRoundness && master.round !== false) {
+      var pick = sharpAnchorFor(master, roundness);
+      master = pick.master;
+      roundMode = pick.mode;
+      roundFlag = pick.flag || null;
+      if (roundFlag) warnings.push('roundness ' + roundness + ': ' + roundFlag);
+    }
     var critical = master.critical || null;
+    var roundKeep = roundKeepFlags(master, opts.protectDots);
+    var roundOptOut = master.round === false;
 
     // (b) Weight transform: total delta = weight + size compensation,
     // clamped by the critical caps. No critical data -> no weight/size
@@ -1169,6 +1782,18 @@
         + 'transforms skipped, full master rendered');
     }
 
+    // (b2) Roundness (GR10): after weight, so a heavier weight is
+    // rounded at its own corners; before the wash selection, so the
+    // wash uses the rounded holes.
+    var roundChanged = 0, roundHeld = 0;
+    if (roundness > drawnRoundness && !roundOptOut) {
+      roundMode = 'generated';
+      var rr = roundMaster(master, roundness, drawnRoundness, roundKeep, delta);
+      master = rr.master;
+      roundChanged = rr.changed;
+      roundHeld = rr.held;
+    }
+
     // Duotone wash selection happens HERE — after weight, before opsz —
     // because the wash bits index the master's ORIGINAL holes. A hole
     // that later dies via opsz is dropped from the wash (its loop
@@ -1260,7 +1885,12 @@
       capReason: capReason,
       deadFeatures: deadFeatures,
       surfaces: master.surfaces.length,
-      holes: holes
+      holes: holes,
+      roundness: roundness,
+      roundMode: roundMode,
+      roundFlag: roundFlag,
+      roundChanged: roundChanged,
+      roundHeld: roundHeld
     };
   }
 
@@ -1278,9 +1908,16 @@
     decodeColoring: decodeColoring,
     decodeLoop: decodeLoop,
     decodeCritical: decodeCritical,
+    roundnessFromCSS: roundnessFromCSS,
+    sharpFeatures: sharpFeatures,
     // Internals exposed for QA / validation (not part of the public API):
     _offsetLoop: offsetLoop,
     _offsetMaster: offsetMaster,
+    _isDot: isDot,
+    _roundMaster: roundMaster,
+    _roundKeepFlags: roundKeepFlags,
+    _sharpAnchorFor: sharpAnchorFor,
+    _cornerCurve: cornerCurve,
     _loopSelfIntersects: loopSelfIntersects,
     _signedArea: signedArea,
     _loopArea: loopArea,

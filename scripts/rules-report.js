@@ -48,6 +48,13 @@ function rowsFor(name) {
   const over = H.frameOverflow(heavy.loops);
   rows.push({rule: 'GR6 frame', stills: [], caps: [],
              metrics: `overflow at +0.5u: ${over.toFixed(2)}u`, flags: over > 0.01 ? ['outside the 24x24 frame'] : []});
+  // GR10: roundness. Sharp comes from an authored anchor (flagged when
+  // missing); round is generated, with held fillets flagged.
+  const rr = [0, 0.5, 1].map(r => H.render(icon, {roundness: r, size: 48, colors: {ink: '#111'}}));
+  rows.push({rule: 'GR10 roundness', stills: rr.map(r => r.svg), caps: ['roundness 0', 'roundness 0.5', 'roundness 1'],
+             metrics: `sharp: ${rr[0].roundMode}; round: ${rr[2].roundChanged} corner(s) filleted; structure kept: ${rr.every(r => r.surfaces === rr[1].surfaces && r.holes === rr[1].holes)}`,
+             flags: [].concat(rr[0].roundFlag ? [`roundness 0: ${rr[0].roundFlag}`] : [],
+                              rr[2].roundHeld ? [`roundness 1: ${rr[2].roundHeld} corner(s) held by a guard`] : [])});
   // GR9: small sizes, with features that die flagged.
   const sz = [24, 20, 16, 12].map(s => H.render(icon, {size: s, colors: {ink: '#111'}}));
   rows.push({rule: 'GR9 size', stills: sz.map(r => r.svg), caps: ['24px', '20px', '16px', '12px'],
