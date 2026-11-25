@@ -33,5 +33,24 @@ test('GR6: generated heavy weights stay inside the 24x24 frame', (t) => {
   else assert.equal(over, 0);
 });
 
-test('GR1: a master at its own coordinate renders its source path data', {todo: 'GR1 not implemented'}, () => {});
 test('GR4: protected dots keep their area under weight', {todo: 'GR3/GR4 roles not implemented'}, () => {});
+test('GR1: a master at its own coordinate renders its source path data', {todo: 'GR1 not implemented'}, () => {});
+test('GR4: protected dots keep their area under weight', () => {
+  let dots = 0;
+  for (const n of names) {
+    const m = model.icons[n].variants.outline;
+    const flags = m.surfaces.map(H.R._isDot);
+    if (!flags.includes(true) || !flags.includes(false)) continue;
+    for (const w of [-0.25, 0.25]) {
+      const res = H.R._offsetMaster(m, w);
+      if (!res.master) continue;
+      flags.forEach((isDot, i) => {
+        if (!isDot) return;
+        assert.equal(H.R._loopArea(res.master.surfaces[i].outer), H.R._loopArea(m.surfaces[i].outer), `${n} dot ${i}`);
+        dots++;
+      });
+    }
+  }
+  assert.ok(dots > 500, `checked ${dots} dots`);
+});
+test('GR5: stroke follows the font-matched curve', {todo: 'GR5 not implemented'}, () => {});
