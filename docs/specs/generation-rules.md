@@ -183,9 +183,13 @@ the rules report cite these ids. A rule is implemented when its tests in
     centroid with scale √(1 − u). The hole's area is then (1 − u), so the
     fill grows evenly over the whole tween.
   - **Reveal** (draw-on, progress): a mask over the rendered glyph. A
-    draw-on uses a stroke-dashoffset along the centerline, or a wipe when
-    there is no centerline. A progress value is a CSS `@property` number
-    that drives a conic mask.
+    draw-on uses a round-capped stroke-dashoffset mask along the glyph's
+    centerline, at least the stroke + 1u wide. It starts at the short arm,
+    and each arm gets its share of the time (ease-out on the long arm).
+    The centerline is given by the caller, or derived from a one-stroke
+    outline (raster skeleton, longest path, simplified, ends extended).
+    A progress value is a CSS `@property` number that drives a conic
+    mask.
   - JavaScript runs only to build path data when the theme changes. It
     never runs per frame.
 - **Invariants:** no part fuses or splits mid-tween (the part count is
@@ -193,11 +197,12 @@ the rules report cite these ids. A rule is implemented when its tests in
   loop; the two states' path data are point-compatible; with
   `prefers-reduced-motion: reduce`, a two-state animation becomes a
   cross-fade of its two static states, and a one-state motion (ring,
-  progress) becomes a static state.
+  draw-on, progress) becomes a static state; a derived centerline lies
+  inside the ink, and at the end of a draw-on the mask covers all ink.
 - **Flags:** a pair with different structure that cannot be cut into
   one-to-one parts (it falls back to a cross-fade); a hole that crosses
-  its outer while it shrinks; a draw-on with no centerline (it uses a
-  wipe).
+  its outer while it shrinks; a draw-on glyph that is not one open stroke
+  (branched or with holes: it uses a wipe).
 - **Tests:** `test/rules/gr11-frame-animation.test.js`. Demo:
   `topology/animated-icons-demo.html`.
 
