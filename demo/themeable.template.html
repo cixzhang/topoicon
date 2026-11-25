@@ -288,7 +288,6 @@ let render = function () {
     return `<div class="cell" style="font-size:${T}px;font-weight:${S.weight}">${r.svg}<span>${n}</span>${r.exact ? '<i class="x" title="exact master"></i>' : ''}${r.needsMaster ? '<i class="x" style="background:#e8a33d" title="needs an authored sharp master"></i>' : ''}</div>`; }).join('');
   document.getElementById('grid').innerHTML = html;
   const sorted = times.slice().sort((a, b) => a - b), q = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
-  const two = SCORE.two, five = SCORE.five;
   document.getElementById('board').innerHTML = `<b>Render cost (this frame)</b><table>
    <tr><td>per icon</td><td>p50 ${q(0.5).toFixed(2)} ms · p95 ${q(0.95).toFixed(2)} ms</td></tr>
    <tr><td>decode once</td><td>${decodeMs.toFixed(0)} ms</td></tr>
