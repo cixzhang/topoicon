@@ -108,10 +108,10 @@ test('GR11: renamed glyph sets work through the name map and report missing glyp
   const model = { icons: { notification: m.icons.bell, tick: m.icons.check, play: m.icons.play } };
   const g = build({ weight: 0 }, { model, names: { bell: 'notification', check: 'tick' } });
   assert.ok(g.bell && g.check);
-  assert.equal(g.check.centerline, null, 'no Lucide centerline on another glyph: wipe instead');
+  assert.ok(g.check.centerline, 'a renamed check still gets a derived centerline');
   assert.deepEqual(g.missing, ['pause (pause)', 'menu (menu)', 'heart (heart)', 'progress (circle)']);
-  const css = T.buildPanelMarkup(g, {}, 'x', true).css;
-  assert.match(css, /scaleX\(0\)/, 'check falls back to a wipe');
+  const wiped = build({ weight: 0 }, { model, names: { bell: 'notification', check: 'tick' }, centerlines: { tick: false } });
+  assert.match(T.buildPanelMarkup(wiped, {}, 'x', true).css, /scaleX\(0\)/, 'centerline false forces the wipe');
 });
 
 test('GR11: roundness reaches the renderer only when the theme sets it (GR10 hook)', () => {
@@ -127,9 +127,70 @@ test('GR11: reduced motion swaps every two-state tile to a cross-fade', () => {
   assert.match(T.BASE_CSS, /prefers-reduced-motion: reduce\)\{\.tai-anim\{display:none\}\.tai-rm\{display:block\}/);
   const g = build({ weight: 0, ink: '#123456', wash: '#abcdef' });
   const mk = T.buildPanelMarkup(g, { ink: '#123456', wash: '#abcdef' }, 'p', true);
-  for (const key of ['check', 'playpause', 'menu', 'heart']) {
+  assert.doesNotMatch(mk.css, /\.tai-check \.tai-rm-b/, 'reduced motion: the check is static');
+  assert.match(mk.html, /tai-check[^]*?tai-rm-a"><svg class="" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path/);
+  for (const key of ['playpause', 'menu', 'heart']) {
     assert.match(mk.css, new RegExp(`\\.tai-${key} \\.tai-rm-b\\{animation:p-rmB`), key);
   }
   assert.match(mk.html, /fill="#123456"/, 'ink colour');
   assert.match(mk.html, /fill="#abcdef" fill-opacity="0.3"/, 'wash colour');
+});
+
+// ---- check draw-on: derived centerline ----
+const fs = require('node:fs');
+const FIXTURE = path.join(__dirname, '..', 'fixtures', 'check-filled-outline.svg');
+function checkCases() {
+  const cases = WEIGHTS.map((weight) => {
+    const loops = T._parseD(R.SVGIcon({ variant: 'outline', icon: lucideModel().icons.check, size: 24, weight }).svg.match(/ d="([^"]+)"/)[1]);
+    return { name: `lucide check @ ${weight}`, loops };
+  });
+  cases.push({ name: 'filled-outline check fixture', loops: T._parseD(fs.readFileSync(FIXTURE, 'utf8').match(/ d="([^"]+)"/)[1]) });
+  return cases;
+}
+
+test('GR11: the derived check centerline lies inside the ink and draws short arm first', () => {
+  for (const { name, loops } of checkCases()) {
+    const c = T._deriveCenterline(loops);
+    assert.ok(c && c.points.length >= 3, `${name}: a two-arm centerline`);
+    for (let i = 0; i + 1 < c.points.length; i++) {
+      const [a, b] = [c.points[i], c.points[i + 1]];
+      for (let k = 0; k <= 20; k++) {
+        const p = [a[0] + (b[0] - a[0]) * k / 20, a[1] + (b[1] - a[1]) * k / 20];
+        assert.ok(T._inInk(p, loops), `${name}: centerline point ${p} outside the ink`);
+      }
+    }
+    assert.ok(c.legs[0] < c.legs[c.legs.length - 1], `${name}: short arm first`);
+    assert.ok(c.legs[0] > 0.2 && c.legs[0] < 0.45, `${name}: short arm share ${c.legs[0]}`);
+    assert.ok(c.width >= c.stroke + 1 - 1e-9, `${name}: mask at least stroke + 1u`);
+  }
+});
+
+test('GR11: the reveal mask covers every ink point at t = 1', () => {
+  for (const { name, loops } of checkCases()) {
+    const c = T._deriveCenterline(loops);
+    let worst = 0;
+    // Ink samples on a 0.05u grid plus every outline vertex (miter tips).
+    const pts = [].concat(...loops);
+    for (let y = 0; y <= 24; y += 0.05) for (let x = 0; x <= 24; x += 0.05) if (T._inInk([x, y], loops)) pts.push([x, y]);
+    for (const p of pts) worst = Math.max(worst, T._distToPolyline(p, c.points));
+    assert.ok(worst <= c.width / 2, `${name}: ink ${worst.toFixed(3)}u from the line, mask half-width ${(c.width / 2).toFixed(3)}u`);
+  }
+});
+
+test('GR11: the derived Lucide centerline matches the Lucide source stroke', () => {
+  const src = [[4, 12], [9, 17], [20, 6]];
+  const c = T._deriveCenterline(checkCases()[1].loops);
+  for (const p of c.points) assert.ok(T._distToPolyline(p, src) < 0.5, `point ${p} off the source stroke`);
+  for (const q of src) assert.ok(T._distToPolyline(q, c.points) < 0.6, `source vertex ${q} not on the derived line`);
+});
+
+test('GR11: check timing gives each arm its share of the time; branched glyphs wipe', () => {
+  const g = build({ weight: 0 });
+  const css = T.buildPanelMarkup(g, {}, 'k', true).css;
+  const split = +(40 * g.check.firstLeg).toFixed(2);
+  assert.match(css, new RegExp(`${split}%\\{stroke-dashoffset:[0-9.]+;animation-timing-function:cubic-bezier\\(\\.15,\\.55,\\.3,1\\)`), 'ease-out on the long arm');
+  assert.match(css, /40%\{stroke-dashoffset:0\}/);
+  assert.match(T.buildPanelMarkup(g, {}, 'k', true).html, /stroke-linecap="round"/);
+  const x = T._parseD(R.SVGIcon({ variant: 'outline', icon: lucideModel().icons.x, size: 24 }).svg.match(/ d="([^"]+)"/)[1]);
+  assert.equal(T._deriveCenterline(x), null);
 });

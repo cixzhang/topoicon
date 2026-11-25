@@ -8,9 +8,11 @@
  * build path data from the renderer's output, and never per frame:
  * - bell ring: CSS rotate on the bell, plus a lagging clapper (a real
  *   rotation, not a morph);
- * - check draw-on: the rendered check, revealed by a stroke-dashoffset
- *   mask along a centerline (falls back to a left-to-right wipe when no
- *   centerline is known);
+ * - check draw-on: the rendered check, revealed by a round-capped
+ *   stroke-dashoffset mask along its centerline, short arm first. The
+ *   centerline is derived from the outline (raster skeleton, longest
+ *   path, simplified) unless the caller passes one; a glyph that is not
+ *   one open stroke falls back to a left-to-right wipe;
  * - play <-> pause: CSS `d` keyframes between point-compatible paths.
  *   Play is cut into two halves at the gap between the pause bars, and
  *   each half is paired with one bar, so no part fuses or splits;
@@ -39,8 +41,6 @@
     bell: 'bell', check: 'check', play: 'play', pause: 'pause',
     menu: 'menu', heart: 'heart', progress: 'circle'
   };
-  // Lucide source strokes. Callers pass centerlines for other glyph sets.
-  var DEFAULT_CENTERLINES = { check: 'M20 6L9 17L4 12' };
   var HEART_STOPS = 9;     // d keyframes per fill direction
   var PERIOD = { bell: 1800, check: 2600, playPause: 2600, menu: 2600, heart: 2800, progress: 4000 };
 
@@ -188,16 +188,174 @@
     };
   }
 
-  function buildCheck(loops, centerline, weight) {
-    var b = bbox(loops);
+  // ------------------------------------------------------------------
+  // Centerline of a stroke glyph stored as a filled outline (draw-on).
+  // ------------------------------------------------------------------
+
+  var SKEL_STEP = 0.1;   // raster step, u
+  var SKEL_SIMPLIFY = 0.35;
+
+  function distToSeg(p, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    var t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+  }
+  function distToPolyline(p, line) {
+    var d = Infinity;
+    for (var i = 0; i + 1 < line.length; i++) d = Math.min(d, distToSeg(p, line[i], line[i + 1]));
+    return d;
+  }
+  function distToBoundary(p, loops) {
+    var d = Infinity;
+    loops.forEach(function (l) {
+      for (var i = 0; i < l.length; i++) d = Math.min(d, distToSeg(p, l[i], l[(i + 1) % l.length]));
+    });
+    return d;
+  }
+  function inInk(p, loops) {
+    var c = false;
+    loops.forEach(function (l) { if (inside(p, l)) c = !c; });
+    return c;
+  }
+  function simplifyDP(pts, tol) {
+    if (pts.length < 3) return pts.slice();
+    var a = pts[0], b = pts[pts.length - 1], worst = -1, wi = 0;
+    for (var i = 1; i < pts.length - 1; i++) {
+      var d = distToSeg(pts[i], a, b);
+      if (d > worst) { worst = d; wi = i; }
+    }
+    if (worst <= tol) return [a, b];
+    var l = simplifyDP(pts.slice(0, wi + 1), tol), r = simplifyDP(pts.slice(wi), tol);
+    return l.slice(0, -1).concat(r);
+  }
+  function polylineLength(line) {
+    var s = 0;
+    for (var i = 0; i + 1 < line.length; i++) s += Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
+    return s;
+  }
+
+  // Raster skeleton (Guo-Hall thinning) of a one-surface, hole-free
+  // outline, reduced to its longest path, simplified, and extended along
+  // its end directions to just inside the stroke ends. Returns null when
+  // the glyph is not a single open stroke (the caller wipes instead).
+  function deriveCenterline(loops) {
+    var surfaces = groupSurfaces(loops);
+    if (surfaces.length !== 1 || surfaces[0].holes.length) return null;
+    var b = bbox(loops), st = SKEL_STEP, pad = 2;
+    var W = Math.ceil((b[2] - b[0]) / st) + 2 * pad, H = Math.ceil((b[3] - b[1]) / st) + 2 * pad;
+    var x0 = b[0] - pad * st, y0 = b[1] - pad * st;
+    var g = new Uint8Array(W * H);
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      if (inInk([x0 + (x + 0.5) * st, y0 + (y + 0.5) * st], loops)) g[y * W + x] = 1;
+    }
+    // Guo-Hall thinning (keeps 2-pixel diagonals that Zhang-Suen erodes).
+    var changed = true, del = [];
+    function nb(i) {
+      return [g[i - W], g[i - W + 1], g[i + 1], g[i + W + 1], g[i + W], g[i + W - 1], g[i - 1], g[i - W - 1]];
+    }
+    while (changed) {
+      changed = false;
+      for (var pass = 0; pass < 2; pass++) {
+        del.length = 0;
+        for (var yy = 1; yy < H - 1; yy++) for (var xx = 1; xx < W - 1; xx++) {
+          var i = yy * W + xx;
+          if (!g[i]) continue;
+          var n = nb(i);
+          var p2 = n[0], p3 = n[1], p4 = n[2], p5 = n[3], p6 = n[4], p7 = n[5], p8 = n[6], p9 = n[7];
+          var C = (!p2 && (p3 || p4)) + (!p4 && (p5 || p6)) + (!p6 && (p7 || p8)) + (!p8 && (p9 || p2));
+          var N1 = (p9 || p2) + (p3 || p4) + (p5 || p6) + (p7 || p8);
+          var N2 = (p2 || p3) + (p4 || p5) + (p6 || p7) + (p8 || p9);
+          var N = Math.min(N1, N2);
+          var M = pass === 0 ? ((p6 || p7 || !p9) && p8) : ((p2 || p3 || !p5) && p4);
+          if (C !== 1 || N < 2 || N > 3 || M) continue;
+          del.push(i);
+        }
+        if (del.length) { changed = true; del.forEach(function (j) { g[j] = 0; }); }
+      }
+    }
+    // Longest path: two breadth-first sweeps over the 8-connected skeleton.
+    var nodes = [];
+    for (var j = 0; j < W * H; j++) if (g[j]) nodes.push(j);
+    if (nodes.length < 4) return null;
+    var OFF = [-W - 1, -W, -W + 1, -1, 1, W - 1, W, W + 1];
+    function sweep(from) {
+      var dist = new Int32Array(W * H).fill(-1), prev = new Int32Array(W * H).fill(-1), q = [from], far = from;
+      dist[from] = 0;
+      for (var h = 0; h < q.length; h++) {
+        var c = q[h];
+        if (dist[c] > dist[far]) far = c;
+        for (var o = 0; o < 8; o++) { var d = c + OFF[o]; if (g[d] && dist[d] < 0) { dist[d] = dist[c] + 1; prev[d] = c; q.push(d); } }
+      }
+      return { far: far, prev: prev };
+    }
+    var a = sweep(nodes[0]).far, s2 = sweep(a), path = [];
+    for (var c2 = s2.far; c2 >= 0; c2 = s2.prev[c2]) path.push([x0 + (c2 % W + 0.5) * st, y0 + (Math.floor(c2 / W) + 0.5) * st]);
+    var line = simplifyDP(path, SKEL_SIMPLIFY);
+    if (line.length < 2) return null;
+    // Stroke width: twice the median inset of the skeleton.
+    var insets = path.map(function (p) { return distToBoundary(p, loops); }).sort(function (u, v) { return u - v; });
+    var half = insets[insets.length >> 1];
+    // Butt or square ends fork the skeleton toward their corners: drop an
+    // end leg shorter than the stroke, so the line ends on the arm's axis.
+    function legLen(i, j) { return Math.hypot(line[j][0] - line[i][0], line[j][1] - line[i][1]); }
+    while (line.length > 2 && legLen(0, 1) < 2 * half) line.shift();
+    while (line.length > 2 && legLen(line.length - 2, line.length - 1) < 2 * half) line.pop();
+    // Thinning stops short of the stroke ends: extend each end along its
+    // direction to the boundary, then pull back inside by half a radius.
+    function extend(end, prevPt) {
+      var dx = end[0] - prevPt[0], dy = end[1] - prevPt[1], l = Math.hypot(dx, dy) || 1;
+      dx /= l; dy /= l;
+      var t = 0;
+      while (t < 6 && inInk([end[0] + (t + 0.05) * dx, end[1] + (t + 0.05) * dy], loops)) t += 0.05;
+      t = Math.max(0, t - half * 0.5);
+      return [end[0] + t * dx, end[1] + t * dy];
+    }
+    line[0] = extend(line[0], line[1]);
+    line[line.length - 1] = extend(line[line.length - 1], line[line.length - 2]);
+    // Draw from the shorter end leg to the longer one (short arm first).
+    var first = Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]);
+    var n2 = line.length, last = Math.hypot(line[n2 - 1][0] - line[n2 - 2][0], line[n2 - 1][1] - line[n2 - 2][1]);
+    if (first > last) line.reverse();
+    // Mask width: at least the stroke + 1u, and wide enough that every ink
+    // point is within half a width of the line (miter corners included).
+    var cover = 0;
+    for (var yy2 = 0; yy2 < H; yy2++) for (var xx2 = 0; xx2 < W; xx2++) {
+      var pt = [x0 + (xx2 + 0.5) * st, y0 + (yy2 + 0.5) * st];
+      if (inInk(pt, loops)) cover = Math.max(cover, distToPolyline(pt, line));
+    }
+    loops.forEach(function (l) { l.forEach(function (p) { cover = Math.max(cover, distToPolyline(p, line)); }); });
+    // A branched glyph (x, arrow) is not one stroke: its far ink is much
+    // further from the line than a stroke's half width. Wipe instead.
+    if (2 * cover > 1.6 * 2 * half + 1) return null;
+    // Each vertex leg's share of the total length drives the timing.
+    var total = polylineLength(line), legs = [];
+    for (var m = 0; m + 1 < line.length; m++) legs.push(Math.hypot(line[m + 1][0] - line[m][0], line[m + 1][1] - line[m][1]) / total);
+    return { points: line, stroke: 2 * half, width: Math.max(2 * half + 1, 2 * cover + 2 * st), legs: legs };
+  }
+
+  function buildCheck(loops, centerline) {
+    var info = null, d = null;
+    if (centerline === false) info = null;            // explicit wipe
+    else if (typeof centerline === 'string') {
+      var pts = parseD(centerline.replace(/[Zz]/g, ''))[0] || null;
+      d = centerline; info = { points: null, width: null, legs: null, given: true };
+      if (pts) {
+        info.points = pts;
+        var tl = polylineLength(pts);
+        info.legs = [Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) / tl];
+      }
+    } else info = deriveCenterline(loops);
+    if (info && info.points && !d) d = 'M' + info.points.map(function (p) { return fmt(p[0]) + ' ' + fmt(p[1]); }).join('L');
+    var stroke = info && info.stroke ? info.stroke : 2;
     return {
       ink: loopsToD(loops),
       wash: loopsToD(groupSurfaces(loops).reduce(function (a, x) { return a.concat(x.holes); }, [])),
-      centerline: centerline || null,
-      // Wide enough to cover the stroke at any weight, narrow enough to
-      // reveal along the path.
-      maskWidth: 4 + 2 * Math.abs(weight || 0),
-      bbox: b
+      centerline: info ? d : null,
+      points: info ? info.points : null,
+      // Short arm first; its share of the length is its share of the time.
+      firstLeg: info && info.legs ? info.legs[0] : 0.35,
+      maskWidth: info && info.width ? info.width : stroke + 1,
+      bbox: bbox(loops)
     };
   }
 
@@ -278,11 +436,10 @@
     var bell = L('bell'), check = L('check'), play = L('play'), pause = L('pause'),
         menu = L('menu'), heart = L('heart'), prog = L('progress');
     out.bell = bell && buildBell(bell);
-    // A centerline belongs to one drawing: the Lucide default applies only
-    // to Lucide's `check`; other glyph sets pass their own or get a wipe.
-    var line = given[names.check] || given.check
-      || (names.check === 'check' ? DEFAULT_CENTERLINES.check : null);
-    out.check = check && buildCheck(check, line, theme.weight);
+    // Centerline: a caller-given path data string wins; `false` forces the
+    // wipe; otherwise it is derived from the rendered outline.
+    var line = given[names.check] !== undefined ? given[names.check] : given.check;
+    out.check = check && buildCheck(check, line);
     out.playPause = play && pause ? buildPlayPause(animator, play, pause) : null;
     out.menu = menu && buildMenu(menu);
     out.heart = heart && fillFrames(heart, HEART_STOPS);
@@ -387,13 +544,18 @@
         mask = '<mask id="' + mid + '" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">'
           + '<path class="tai-draw" d="' + c.centerline + '" fill="none" stroke="#fff" stroke-width="' + c.maskWidth
           + '" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 2"/></mask>';
-        css.push(kf(id + '-draw', [[0, 'stroke-dashoffset:1;animation-timing-function:' + EASE], [35, 'stroke-dashoffset:0'], [100, 'stroke-dashoffset:0']]));
+        // Draw window 0..40% of the cycle: the short arm gets its share of
+        // the length (about a third), the long arm eases out.
+        var DRAW = 40, split = +(DRAW * c.firstLeg).toFixed(2);
+        css.push(kf(id + '-draw', [[0, 'stroke-dashoffset:1;animation-timing-function:cubic-bezier(.45,0,.75,.6)'],
+          [split, 'stroke-dashoffset:' + fmt(1 - c.firstLeg) + ';animation-timing-function:cubic-bezier(.15,.55,.3,1)'],
+          [DRAW, 'stroke-dashoffset:0'], [100, 'stroke-dashoffset:0']]));
         css.push(S + '.tai-check .tai-draw{stroke-dashoffset:1}');
       } else {
         // No centerline: a left-to-right wipe.
         mask = '<mask id="' + mid + '" maskUnits="userSpaceOnUse" x="-2" y="-2" width="28" height="28">'
           + '<rect class="tai-draw" x="-2" y="-2" width="28" height="28" fill="#fff"/></mask>';
-        css.push(kf(id + '-draw', [[0, 'transform:scaleX(0);animation-timing-function:' + EASE], [35, 'transform:scaleX(1)'], [100, 'transform:scaleX(1)']]));
+        css.push(kf(id + '-draw', [[0, 'transform:scaleX(0);animation-timing-function:' + EASE], [40, 'transform:scaleX(1)'], [100, 'transform:scaleX(1)']]));
         css.push(S + '.tai-check .tai-draw{transform-origin:-2px 12px;transform:scaleX(0)}');
       }
       css.push(kf(id + '-chk', [[0, 'opacity:1'], [82, 'opacity:1'], [94, 'opacity:0'], [100, 'opacity:0']]));
@@ -405,7 +567,7 @@
       }
       tile('check', 'Check draw-on',
         svg('tai-anim', '<defs>' + mask + '</defs><g class="tai-inkg" mask="url(#' + mid + ')">' + washPath(c.wash) + inkPath(c.ink) + '</g>'),
-        svg('', ''), svg('', washPath(c.wash) + inkPath(c.ink)), 'check');
+        svg('', washPath(c.wash) + inkPath(c.ink)), null);
     }
 
     if (geo.playPause && !geo.playPause.fallback) {
@@ -558,7 +720,8 @@
     DEFAULT_NAMES: DEFAULT_NAMES,
     // Internals exposed for tests:
     _parseD: parseD, _groupSurfaces: groupSurfaces, _clipX: clipX,
-    _fillFrames: fillFrames, _area: area
+    _fillFrames: fillFrames, _area: area,
+    _deriveCenterline: deriveCenterline, _inInk: inInk, _distToPolyline: distToPolyline
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.TopoAnimatedIcons = api;
