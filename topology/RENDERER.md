@@ -126,7 +126,7 @@ TopoRenderer.SVGIcon({variant, icon, weight, size, transform, colors})
 
 `icon` is one icon's data (`model.icons[name]`); a bare variants map is
 also accepted. `svg` is the full `<svg>` string (viewBox `0 0 24 24`,
-width/height = size). Defaults: ink `#111111`, wash `#2563eb`,
+width/height = size). Defaults: ink `currentColor`, wash `#2563eb`,
 washOpacity `0.45`. The module is dependency-free, works in the browser
 (`window.TopoRenderer`) and in Node (`module.exports`).
 
@@ -199,7 +199,7 @@ icon at render time. Nothing else is themeable in v1.
 | `variant` | string | `outline` \| `filled` \| `duotone` \| any shipped variant; default `outline` | Which master (or coloring) renders. Discrete — no interpolation between variants. |
 | `weight` | number (u) | −1..+1; default 0 | Polygon offset of every loop (outer loops +δ, holes −δ). Clamped by the per-master critical caps; inert on `critical: null` masters (all filled masters in v1). |
 | `size` | number (px) | > 0; default 24 | Drives the opsz death schedule and the sub-24 size-compensation delta; also the SVG `width`/`height` attributes. |
-| `ink` | CSS color | default `#111111` | Fill of the ink layer — every surface, one color in v1. |
+| `ink` | CSS color | default `currentColor` | Fill of the ink layer — every surface, one color in v1. The default follows the surrounding text color, including forced-colors mode. |
 | `wash` | CSS color | default `#2563eb` | Fill of the wash layer. Visible only under `duotone`. |
 | `washOpacity` | number | 0..1; default 0.45 | Opacity of the wash layer. |
 | `transform` | `[a,b,c,d,e,f]` \| null | default null (identity) | Affine matrix applied after weight/size: rotate, scale, skew, translate. Degenerate matrices (\|det\| < 1e-6) are rejected, not clamped. |
@@ -266,7 +266,7 @@ resolves it to props at render time. Why an object, not CSS:
   for the two colors, not a second theme system.
 
 Resolution order, most specific wins: per-instance props → theme →
-renderer defaults (`#111111` / `#2563eb` / 0.45). A theme change is
+renderer defaults (`currentColor` / `#2563eb` / 0.45). A theme change is
 instant — it re-renders with new props; it is not an animation (the
 animator morphs icon/variant switches, not theme switches).
 

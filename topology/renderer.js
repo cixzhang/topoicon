@@ -78,7 +78,7 @@
   'use strict';
 
   var GRID = 24;
-  var DEFAULT_INK = '#111111';
+  var DEFAULT_INK = 'currentColor';  // follows text color and forced colors
   var DEFAULT_WASH = '#2563eb';
   var DEFAULT_WASH_OPACITY = 0.45;
   var DET_EPS = 1e-6;        // |det| below this: degenerate matrix, rejected
@@ -819,7 +819,10 @@
    *   (SVG convention), applied after weight/size. Degenerate matrices
    *   (|det| < 1e-6) throw RangeError.
    * @param {Object} [opts.colors] - {ink, wash, washOpacity}.
-   *   Defaults: ink '#111111', wash '#2563eb', washOpacity 0.45.
+   *   Defaults: ink 'currentColor', wash '#2563eb', washOpacity 0.45.
+   * @param {string} [opts.title] - accessible name. With a title the
+   *   svg gets role="img" and a <title>; without one it is decorative
+   *   and gets aria-hidden="true" focusable="false".
    * @param {Object} [opts.model] - the v2 (optimized) model object the
    *   icon came from, when rendering v2 icons: supplies the loop table
    *   and `quant` grid. Alternatively pass opts.loops (the table) and
@@ -837,6 +840,11 @@
    *   svg is the full <svg> string (viewBox 0 0 24 24, width/height =
    *   size). warnings lists every fallback, clamp and unapplied death.
    */
+  function escapeText(text) {
+    return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
   function SVGIcon(opts) {
     opts = opts || {};
     var warnings = [];
@@ -1092,8 +1100,12 @@
     }
     var inner = emitPaths(master, ink, wash, washOpacity,
       variant === 'duotone' ? washLoops : []);
+    var a11y = (typeof opts.title === 'string' && opts.title)
+      ? ' role="img">' + '<title>' + escapeText(opts.title) + '</title>'
+      : ' aria-hidden="true" focusable="false">';
     var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"'
-      + ' width="' + size + '" height="' + size + '">' + inner + '</svg>';
+      + ' width="' + size + '" height="' + size + '"' + a11y + inner
+      + '</svg>';
 
     var holes = 0;
     master.surfaces.forEach(function (s) { holes += s.holes.length; });
