@@ -1,6 +1,7 @@
 'use strict';
 // GR10 sweep over every shipped Lucide icon: roundness 0 / 0.5 / 1 at
-// weight -0.25 / 0 / +0.25. Shared by test/rules/gr10-roundness.test.js
+// weight -0.25 / 0 / +0.25. Roundness 0 has no authored anchor in Lucide,
+// so it must render as drawn and flag; roundness 1 is generated. Shared by test/rules/gr10-roundness.test.js
 // and scripts/roundness-sweep.js.
 const H = require('./harness');
 const G = require('./geometry');
@@ -13,7 +14,8 @@ function run() {
   const names = Object.keys(model.icons);
   const res = {icons: names.length, renders: 0, structure: [], overflow: [], crossings: [],
                pinchCrossings: [], clearance: [], noop: [], changed: {0: 0, 1: 0}, held: {0: 0, 1: 0},
-               iconsChanged: {0: 0, 1: 0}};
+               iconsChanged: {0: 0, 1: 0}, sharpChanged: [], flagged: 0,
+               needSharpMaster: names.filter(n => H.R.sharpFeatures(model.icons[n].variants.outline) > 0).length};
   const now = () => Number(process.hrtime.bigint()) / 1e6;
   const cost = {base: [], 0: [], 1: []};
   for (const n of names) {
@@ -33,6 +35,13 @@ function run() {
         res.renders++;
         const at = `${n} weight ${w} roundness ${r}`;
         if (r === 0.5) { if (out.svg !== base.svg) res.noop.push(at); continue; }
+        if (r === 0) {
+          // No Lucide glyph has an authored sharp master yet.
+          if (out.svg !== base.svg) res.sharpChanged.push(at);
+          if (out.roundFlag) res.flagged++;
+          cost[0].push(ms);
+          continue;
+        }
         cost[r].push(ms);
         res.changed[r] += out.roundChanged;
         res.held[r] += out.roundHeld;

@@ -11,9 +11,11 @@
  *       clamped by the critical caps (delta_max_u hard, delta_vis_u at
  *       small sizes). Miter-join offsetter, no boolean cleanup — see
  *       LIMITATIONS below.
- *   (b2) roundness (GR10): fillet hard corners (rounder) or redraw arcs
- *       as superellipses (sharper), per part; protected parts and dots
- *       keep their loops. A no-op at the master's authored roundness.
+ *   (a2) roundness below the authored value (GR10): select the
+ *       authored sharp anchor, or blend two anchors; no anchor renders
+ *       the as-drawn master and flags it.
+ *   (b2) roundness above the authored value (GR10): fillet hard
+ *       corners, per part; protected parts and dots keep their loops.
  *   (c) size (opsz): omit features whose critical.deaths entry has
  *       size_px > requested size (dead holes omitted; dead island surfaces
  *       omitted). Gap/notch deaths are NOT applied — merging/closing needs
@@ -256,13 +258,20 @@
       critical: decodeCritical(master.critical || null)
     };
     copyRoundTags(master, out);
+    if (Array.isArray(master.anchors)) {
+      out.anchors = master.anchors.map(function (a) {
+        return decodeMaster(a, loops, quant);
+      });
+    }
     return out;
   }
 
   function copyRoundTags(from, to) {
-    // GR10 tags: master.roundness (authored value), round: false
+    // GR10 tags: axes ({roundness} of an authored master), round: false
     // (opt out of the axis), role (a GR3 role such as 'protected').
-    if (typeof from.roundness === 'number') to.roundness = from.roundness;
+    if (from.axes && typeof from.axes.roundness === 'number') {
+      to.axes = { roundness: from.axes.roundness };
+    }
     if (from.round === false) to.round = false;
     if (from.role !== undefined) to.role = from.role;
   }
@@ -641,24 +650,26 @@
   // ------------------------------------------------------------------
   // Roundness (GR10): a theme axis from sharp (0) to round (1).
   //
-  // The master's authored roundness is the neutral point. A request
-  // equal to it changes nothing. Away from it, one feature class
-  // changes per direction:
-  //   - rounder: a hard corner (an isolated vertex that turns more than
-  //     25 degrees) gets a fillet of radius r = 1.6u x (amount past the
-  //     authored value, scaled to 0..1). The cut-back along each edge is
-  //     min(r / tan(half interior angle), 0.45 x the straight run on
-  //     the shorter side).
-  //   - sharper: an arc (a run of small same-direction turns: round
-  //     joins, round caps, circles) is redrawn as a superellipse
-  //     quadrant between its end tangents. The exponent goes from 2
-  //     (circular, as drawn) to SHARP_EXPONENT at roundness 0, so
-  //     curves get flatter tangents and tighter shoulders.
-  // Outer loops and holes both change. Protected parts (dots, parts
-  // tagged round: false or role 'protected') keep their loops.
+  // The as-drawn master is the anchor at its authored roundness
+  // (axes.roundness, default 0.5). A request equal to it changes
+  // nothing.
+  //   - Sharper: authored anchors only. A designer draws a sharp master
+  //     (master.anchors[i], axes {roundness: 0}); it renders exactly at
+  //     its value. Between two anchors, the renderer blends their loops
+  //     with the animator's pairing when the masters have the same
+  //     structure, else it snaps to the nearer anchor. Without a sharp
+  //     anchor the as-drawn master renders unchanged, with a flag.
+  //     Nothing is generated on this side.
+  //   - Rounder: generated. A hard corner (an isolated vertex that
+  //     turns more than 25 degrees) gets a fillet of radius
+  //     r = 1.6u x (amount past the authored value, scaled to 0..1).
+  //     The cut-back along each edge is min(r / tan(half interior
+  //     angle), 0.45 x the straight run on the shorter side). Outer
+  //     loops and holes both change. Protected parts (dots, parts
+  //     tagged round: false or role 'protected') keep their loops.
   //
-  // Every changed feature passes two guards, else it keeps its loop
-  // points: it stays inside the 24x24 frame, and its clearance to
+  // Every fillet passes guards, else its corner keeps its points: it
+  // stays inside the 24x24 frame, crosses no loop, and its clearance to
   // every other loop (and to the far parts of its own loop) does not
   // fall below min(the clearance before, one stroke). The loop count
   // never changes, so surface and hole counts stay the same.
@@ -667,13 +678,11 @@
   var DEG = Math.PI / 180;
   var DEFAULT_AUTHORED_ROUNDNESS = 0.5; // unmarked masters: "as drawn"
   var ROUND_MAX_U = 1.6;          // fillet radius at full rounding
-  var SHARP_EXPONENT = 8;         // superellipse exponent at roundness 0
   var CORNER_MIN_TURN = 25 * DEG; // a vertex turning more is a corner
   var CORNER_NEIGHBOR_TURN = 8 * DEG; // ...unless a neighbor also turns
   var ARC_MAX_STEP_U = 1;         // arc samples are closer than this
   var ARC_MIN_TURN = 1.5 * DEG;   // smaller turns are straight
   var ARC_MIN_TOTAL = 15 * DEG;   // smaller total turns are not arcs
-  var ARC_PIECE_MAX = 95 * DEG;   // larger arcs split into pieces
   var RUN_MAX_TURN = 10 * DEG;    // a straight run ends past this turn
   var NEEDLE_TURN = 170 * DEG;    // sharper corners are needles
   var EDGE_SHARE = 0.45;          // fillet cut-back cap, share of run
@@ -785,13 +794,6 @@
       prev = q;
     }
     return null;
-  }
-
-  function lineMeet(p, dp, q, dq) {
-    var den = dp[0] * dq[1] - dp[1] * dq[0];
-    if (Math.abs(den) < 1e-9) return null;
-    var t = ((q[0] - p[0]) * dq[1] - (q[1] - p[1]) * dq[0]) / den;
-    return [p[0] + t * dp[0], p[1] + t * dp[1]];
   }
 
   function cornerCurve(t0, c, t1, exponent, steps) {
@@ -966,7 +968,8 @@
   }
 
   function roundLoop(pts, li, segsByLoop, opts) {
-    // Returns {loop, changed, held}. opts: {radius} or {exponent}.
+    // Fillets the hard corners of one loop. Returns {loop, changed,
+    // held}. opts: {radius, stroke}.
     var n = pts.length;
     var res = { loop: pts, changed: 0, held: 0 };
     if (n < 4) return res;
@@ -1007,80 +1010,6 @@
         }
         edits.push({ verts: fverts, points: curve });
         accepted.push(fe.poly);
-      }
-    } else if (opts.exponent > 2) {
-      var runs = arcRuns(turns, kind);
-      for (var r = 0; r < runs.length; r++) {
-        var run = runs[r];
-        var pieces = Math.max(1, Math.ceil(Math.abs(run.total) / ARC_PIECE_MAX));
-        // Piece boundaries: [point, tangent, run offset]. A piece
-        // replaces the run vertices at offsets (start + 1 .. end).
-        var bounds = [];
-        var first = run.start, last = (run.start + run.count - 1) % n;
-        if (run.closed) {
-          var cp = pts[(first - 1 + n) % n], cn = pts[(first + 1) % n];
-          bounds.push([pts[first], [cn[0] - cp[0], cn[1] - cp[1]], 0]);
-        } else {
-          var p0 = pts[(first - 1 + n) % n], p1 = pts[first];
-          bounds.push([[(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2],
-                       [p1[0] - p0[0], p1[1] - p0[1]], -1]);
-        }
-        var target = Math.abs(run.total) / pieces, acc = 0, next = 1;
-        for (var m = run.closed ? 1 : 0; m < run.count && next < pieces; m++) {
-          var v = (run.start + m) % n;
-          acc += Math.abs(turns[v]);
-          if (acc >= target * next - 1e-9) {
-            var vp = pts[(v - 1 + n) % n], vn = pts[(v + 1) % n];
-            bounds.push([pts[v], [vn[0] - vp[0], vn[1] - vp[1]], m]);
-            next++;
-          }
-        }
-        if (run.closed) {
-          bounds.push([bounds[0][0], bounds[0][1], run.count]);
-        } else {
-          var q0 = pts[last], q1 = pts[(last + 1) % n];
-          bounds.push([[(q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2],
-                       [q1[0] - q0[0], q1[1] - q0[1]], run.count - 1]);
-        }
-        if (bounds.length < 2) continue;
-        var rb = walkRun(pts, turns, kind, first, -1);
-        var rf = walkRun(pts, turns, kind, last, 1);
-        if (!run.closed && (Math.abs(turns[rb.end]) > NEEDLE_TURN
-                            || Math.abs(turns[rf.end]) > NEEDLE_TURN)) continue;
-        var rw = run.closed ? window(0, n)
-          : window(first - rb.count, run.count + rb.count + rf.count);
-        for (var pc = 0; pc + 1 < bounds.length; pc++) {
-          var s0 = bounds[pc], s1 = bounds[pc + 1];
-          // Vertices strictly inside this piece (boundary vertices go
-          // to the piece that ends on them).
-          var verts = [];
-          for (var off = s0[2] + 1; off <= s1[2]; off++) {
-            verts.push((run.start + off) % n);
-          }
-          if (!verts.length) continue;
-          var corner = lineMeet(s0[0], s0[1], s1[0], s1[1]);
-          if (!corner) continue;
-          var ahead = (corner[0] - s0[0][0]) * s0[1][0] + (corner[1] - s0[0][1]) * s0[1][1];
-          var behind = (s1[0][0] - corner[0]) * s1[1][0] + (s1[0][1] - corner[1]) * s1[1][1];
-          if (!(ahead > 0) || !(behind > 0)) continue;
-          var pieceTurn = Math.abs(run.total) / pieces;
-          var steps = Math.max(4, Math.round(pieceTurn / (8 * DEG)));
-          var oldPts = [s0[0]].concat(verts.map(function (x) { return pts[x]; }), [s1[0]]);
-          var exp = opts.exponent, done = false;
-          for (var tries = 0; tries < 3 && !done; tries++) {
-            var pcurve = cornerCurve(s0[0], corner, s1[0], exp, steps);
-            var pe = editPolyline(pts, verts, pcurve);
-            if (guardOk(oldPts, pcurve, segsByLoop, li, rw.from, rw.count, opts.stroke)
-                && !crossesAny(pe.poly, segsByLoop.now, li, pts, pe.replaced, accepted)) {
-              edits.push({ verts: verts, points: pcurve });
-              accepted.push(pe.poly);
-              done = true;
-            } else {
-              exp = 2 + (exp - 2) / 2;
-            }
-          }
-          if (!done) res.held++;
-        }
       }
     }
     if (!edits.length) return res;
@@ -1125,12 +1054,10 @@
   function roundMaster(master, roundness, authored, keep, delta) {
     // Returns {master, changed, held}. keep: per-surface flags from
     // roundKeepFlags (indices match the surfaces of master).
-    var opts = { radius: 0, exponent: 2,
+    var opts = { radius: 0,
                  stroke: Math.max(0.5, BASE_STROKE_U + 2 * (delta || 0)) };
     if (roundness > authored) {
       opts.radius = ROUND_MAX_U * (roundness - authored) / Math.max(1e-9, 1 - authored);
-    } else if (roundness < authored) {
-      opts.exponent = 2 + (SHARP_EXPONENT - 2) * (authored - roundness) / Math.max(1e-9, authored);
     }
     var loops = [], where = [];
     master.surfaces.forEach(function (s, si) {
@@ -1157,6 +1084,84 @@
       else out.surfaces[si].holes[hi] = r.loop;
     }
     return { master: out, changed: changed, held: held };
+  }
+
+  function authoredRoundness(master) {
+    return (master.axes && typeof master.axes.roundness === 'number')
+      ? master.axes.roundness : DEFAULT_AUTHORED_ROUNDNESS;
+  }
+
+  var _animator = null;
+  function resolveAnimator() {
+    // The animator (topology/animator.js) pairs and aligns the loops of
+    // two masters. It is resolved lazily, like the v3 decoder.
+    if (_animator) return _animator;
+    if (typeof require === 'function') {
+      try { _animator = require('./animator'); } catch (e) { /* fall through */ }
+    }
+    if (!_animator && global.TopoAnimator) _animator = global.TopoAnimator;
+    return _animator;
+  }
+
+  function sharpAnchorFor(master, roundness) {
+    // The master for a request below the authored roundness.
+    // Returns {master, mode, flag}: mode 'anchor' (exact), 'blend',
+    // 'snap' or 'none' (no sharp anchor: the as-drawn master).
+    var drawn = authoredRoundness(master);
+    var below = (master.anchors || []).filter(function (a) {
+      return authoredRoundness(a) < drawn;
+    }).sort(function (a, b) { return authoredRoundness(a) - authoredRoundness(b); });
+    if (!below.length) {
+      return { master: master, mode: 'none',
+               flag: 'needs an authored sharp master' };
+    }
+    var lo = null, hi = master;
+    for (var i = 0; i < below.length; i++) {
+      var r = authoredRoundness(below[i]);
+      if (r === roundness) return { master: below[i], mode: 'anchor' };
+      if (r < roundness) lo = below[i];
+      else { hi = below[i]; break; }
+    }
+    if (!lo) return { master: below[0], mode: 'snap', flag: 'below the lowest anchor' };
+    var rLo = authoredRoundness(lo), rHi = authoredRoundness(hi);
+    var t = (roundness - rLo) / (rHi - rLo);
+    var anim = resolveAnimator();
+    if (anim && anim.sameSignature(lo, hi)) {
+      var frame = anim.morphFrame(lo, hi, t);
+      // Blend frames keep the caps of the nearer anchor; its death
+      // schedule indexes its own loops, so it is left out.
+      var near = t < 0.5 ? lo : hi;
+      var crit = near.critical || master.critical || null;
+      var blended = { surfaces: frame.surfaces, critical: null };
+      if (crit) {
+        blended.critical = {};
+        Object.keys(crit).forEach(function (k) {
+          if (k !== 'deaths') blended.critical[k] = crit[k];
+        });
+      }
+      return { master: blended, mode: 'blend' };
+    }
+    return { master: t < 0.5 ? lo : hi, mode: 'snap',
+             flag: anim ? 'anchors differ in structure; snapped to the nearer anchor'
+                        : 'animator not loaded; snapped to the nearer anchor' };
+  }
+
+  function sharpFeatures(master, protectDots) {
+    // Arcs and rounded corners (runs of small same-direction turns) on
+    // the parts a sharp theme would change. A glyph with any needs an
+    // authored sharp master (GR10 flag).
+    var keep = roundKeepFlags(master, protectDots);
+    var count = 0;
+    master.surfaces.forEach(function (s, si) {
+      if (keep[si]) return;
+      [s.outer].concat(s.holes).forEach(function (loop) {
+        var pts = cleanLoop(loop);
+        if (pts.length < 4) return;
+        var turns = vertexTurns(pts);
+        count += arcRuns(turns, classifyVertices(pts, turns)).length;
+      });
+    });
+    return count;
   }
 
   function roundnessFromCSS(value) {
@@ -1443,11 +1448,13 @@
    * @param {number} [opts.roundness] - GR10 theme axis, 0 (sharp) to 1
    *   (round); the theme token is --icon-roundness (see
    *   roundnessFromCSS). Default: the master's authored roundness
-   *   (0.5, "as drawn", when the master has none), which renders the
-   *   master unchanged. Rounder values fillet hard corners; sharper
-   *   values redraw arcs as superellipses. Dots and parts tagged
-   *   round: false or role 'protected' never change. Applied after
-   *   weight, before size and the matrix.
+   *   (axes.roundness; 0.5, "as drawn", when the master has none),
+   *   which renders the master unchanged. Sharper values select the
+   *   designer's sharp anchor (master.anchors, axes {roundness: 0}) or
+   *   blend toward it; with no anchor the master renders unchanged and
+   *   result.roundFlag says it needs one. Rounder values fillet hard
+   *   corners after weight, before size and the matrix. Dots and parts
+   *   tagged round: false or role 'protected' never change.
    * @param {Object} [opts.colors] - {ink, wash, washOpacity}.
    *   Defaults: ink 'currentColor', wash '#2563eb', washOpacity 0.45.
    * @param {string} [opts.title] - accessible name. With a title the
@@ -1466,8 +1473,8 @@
    *
    * @returns {Object} {svg, warnings, variant, requestedVariant, size,
    *   weight, delta, deltaRequested, deltaCapped, capReason,
-   *   deadFeatures, surfaces, holes, roundness, roundChanged,
-   *   roundHeld}
+   *   deadFeatures, surfaces, holes, roundness, roundMode, roundFlag,
+   *   roundChanged, roundHeld}
    *   svg is the full <svg> string (viewBox 0 0 24 24, width/height =
    *   size). warnings lists every fallback, clamp and unapplied death.
    */
@@ -1563,11 +1570,9 @@
     }
     master = decodeMaster(master, loops, quant);
     if (coloring) coloring = decodeColoring(coloring, loops, quant);
-    var critical = master.critical || null;
-    var authoredRoundness = (typeof master.roundness === 'number')
-      ? master.roundness : DEFAULT_AUTHORED_ROUNDNESS;
+    var drawnRoundness = authoredRoundness(master);
     var roundness = (opts.roundness === undefined || opts.roundness === null)
-      ? authoredRoundness : opts.roundness;
+      ? drawnRoundness : opts.roundness;
     if (typeof roundness !== 'number' || !isFinite(roundness)) {
       throw new TypeError('roundness must be a finite number from 0 (sharp) to 1 (round)');
     }
@@ -1575,6 +1580,17 @@
       warnings.push('roundness ' + roundness + ' clamped to 0..1');
       roundness = Math.min(1, Math.max(0, roundness));
     }
+    // (a2) Sharper than drawn: an authored anchor, a blend of two, or
+    // the as-drawn master with a flag (GR10).
+    var roundMode = null, roundFlag = null;
+    if (roundness < drawnRoundness && master.round !== false) {
+      var pick = sharpAnchorFor(master, roundness);
+      master = pick.master;
+      roundMode = pick.mode;
+      roundFlag = pick.flag || null;
+      if (roundFlag) warnings.push('roundness ' + roundness + ': ' + roundFlag);
+    }
+    var critical = master.critical || null;
     var roundKeep = roundKeepFlags(master, opts.protectDots);
     var roundOptOut = master.round === false;
 
@@ -1675,8 +1691,9 @@
     // rounded at its own corners; before the wash selection, so the
     // wash uses the rounded holes.
     var roundChanged = 0, roundHeld = 0;
-    if (roundness !== authoredRoundness && !roundOptOut) {
-      var rr = roundMaster(master, roundness, authoredRoundness, roundKeep, delta);
+    if (roundness > drawnRoundness && !roundOptOut) {
+      roundMode = 'generated';
+      var rr = roundMaster(master, roundness, drawnRoundness, roundKeep, delta);
       master = rr.master;
       roundChanged = rr.changed;
       roundHeld = rr.held;
@@ -1779,6 +1796,8 @@
       surfaces: master.surfaces.length,
       holes: holes,
       roundness: roundness,
+      roundMode: roundMode,
+      roundFlag: roundFlag,
       roundChanged: roundChanged,
       roundHeld: roundHeld
     };
@@ -1798,12 +1817,14 @@
     decodeLoop: decodeLoop,
     decodeCritical: decodeCritical,
     roundnessFromCSS: roundnessFromCSS,
+    sharpFeatures: sharpFeatures,
     // Internals exposed for QA / validation (not part of the public API):
     _offsetLoop: offsetLoop,
     _offsetMaster: offsetMaster,
     _isDot: isDot,
     _roundMaster: roundMaster,
     _roundKeepFlags: roundKeepFlags,
+    _sharpAnchorFor: sharpAnchorFor,
     _cornerCurve: cornerCurve,
     _loopSelfIntersects: loopSelfIntersects,
     _signedArea: signedArea,
