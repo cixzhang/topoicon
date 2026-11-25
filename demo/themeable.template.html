@@ -33,6 +33,7 @@ pre{background:#f5f6f7;padding:8px 10px;border-radius:6px;font-size:12px;overflo
 <label>Roundness <span id="rv"></span></label><div class="legend">0 sharp (master-anchored; draft squares only corner arcs) · 0.5 as drawn · 1 round (generated). Orange dot: no corner arcs, so a sharp theme needs an authored master.</div><input id="round" type="range" min="0" max="1" step="0.05">
 <label>Style</label><div class="seg"><button data-fill="0">Outline</button><button data-fill="1">Filled</button></div>
 <label>Size <span id="sv"></span></label><input id="size" type="range" min="12" max="48" step="1">
+<label>Pixel grid <span id="pv"></span> <span>(GR16, --icon-pixel-grid: cells across the frame)</span></label><input id="pixel" type="range" min="0" max="5" step="1">
 <label><input id="roles" type="checkbox"> Show roles <span>(stems, terminals, joins, counters, dots, keyline; arcs: orange corner, purple intrinsic)</span></label>
 <label>Colour</label><input id="ink" type="color"> <label style="display:inline;font-weight:400"><input id="duo" type="checkbox"> duotone</label> <input id="wash" type="color" title="secondary colour">
 <div class="board" id="board"></div>
@@ -45,8 +46,10 @@ pre{background:#f5f6f7;padding:8px 10px;border-radius:6px;font-size:12px;overflo
 <script>/*ANIMATOR*/</script>
 <script>/*ROLES*/</script>
 <script>/*SHARP*/</script>
+<script>/*PIXEL*/</script>
 
 <script>
+const PIXEL_GRIDS = [0, 8, 10, 12, 16, 24];
 const STEM = __STEMS__, EXACT = {}, SCORE = __SCORE__;
 // Duotone roles: surfaces of the 500 outline master tagged "secondary"
 // (a badge, a check, a fill level, rain). Other variants and morph frames
@@ -281,6 +284,13 @@ function iconSvg(name) {
     needsMaster = !drafted.roles.surfaces.some((s) => (s.arcs || []).some((a) => a.some((x) => x.kind === 'corner')));
     master = drafted;
   }
+  if (S.pixel && window.TopoPixel) {
+    // GR16: the glyph on a coarse grid; the stroke (weight) sets how much coverage makes a cell ink
+    const grid = PIXEL_GRIDS[S.pixel];
+    const r = TopoPixel.pixelate(master, {grid, stroke: 2 + 2 * weightArg});
+    times.push(performance.now() - t);
+    return {svg: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" shape-rendering="crispEdges" aria-hidden="true"><path d="${r.d}" fill="${ink}"/></svg>`, exact: false};
+  }
   const parts = S.duo ? splitRoles(name, master) : null;
   if (parts) {
     const one = (m, color) => R.SVGIcon({icon: {variants: {outline: m}}, variant: 'outline', weight: weightArg, size: 24, colors: {ink: color}}).svg;
@@ -345,6 +355,8 @@ color: ${S.ink};${S.duo ? `\n--icon-secondary: ${S.wash};   /* duotone role */` 
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', +b.dataset.fill === (fillT >= 0.5 ? 1 : 0)));
   for (const id of ['weight', 'round', 'size']) document.getElementById(id).value = S[id];
   document.getElementById('roles').checked = !!S.roles;
+  document.getElementById('pixel').value = S.pixel || 0;
+  document.getElementById('pv').textContent = S.pixel ? PIXEL_GRIDS[S.pixel] + ' cells' : 'off';
   document.getElementById('ink').value = S.ink; document.getElementById('duo').checked = !!S.duo; document.getElementById('wash').value = S.wash;
 }
 
@@ -372,6 +384,7 @@ document.getElementById('round').oninput = e => { S.round = +e.target.value; ren
 document.getElementById('size').oninput = e => { S.size = +e.target.value; render(); };
 document.getElementById('ink').oninput = e => { S.ink = e.target.value; render(); };
 document.getElementById('roles').onchange = e => { S.roles = e.target.checked; render(); };
+document.getElementById('pixel').oninput = e => { S.pixel = +e.target.value; render(); };
 document.getElementById('duo').onchange = e => { S.duo = e.target.checked; render(); };
 document.getElementById('wash').oninput = e => { S.wash = e.target.value; render(); };
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => animate(Object.assign({}, S, {fill: +b.dataset.fill}), 360));
@@ -381,6 +394,7 @@ if (hash.get('preset') && PRESETS[hash.get('preset')]) { S = Object.assign({}, P
 for (const k of ['weight', 'round', 'size']) if (hash.get(k)) S[k] = +hash.get(k);
 if (hash.get('fill')) fillT = +hash.get('fill');
 if (hash.get('roles')) S.roles = hash.get('roles') === '1';
+if (hash.get('pixel')) S.pixel = Math.max(0, PIXEL_GRIDS.indexOf(+hash.get('pixel')));
 if (hash.get('duo')) S.duo = hash.get('duo') === '1';
 render();
 </script></body></html>
