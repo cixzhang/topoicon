@@ -26,12 +26,14 @@
 //                     death schedule below 24px
 //   transform [a,b,c,d,e,f]?  optional affine matrix, applied after
 //                     weight/size; degenerate matrices throw RangeError
-//   colors    {ink?, wash?, washOpacity?}  defaults #111111 / #2563eb / 0.45
+//   colors    {ink?, wash?, washOpacity?}  defaults currentColor / #2563eb / 0.45
 //   className string?  passed through to the wrapper <span>
 //   style     object?  passed through to the wrapper <span>
 //   onWarnings fn?    called with the warnings array after each render
 //                     (fallbacks, caps, opsz deaths — see renderer.js)
-//   aria-label string?  accessibility label; the wrapper gets role="img"
+//   aria-label string?  accessibility label; the wrapper gets role="img".
+//                     Without it the wrapper is aria-hidden (decorative);
+//                     the inner <svg> is always aria-hidden.
 //
 // Rendering: the vanilla renderer returns a full <svg> string, which the
 // component hosts via dangerouslySetInnerHTML. That is safe here because
@@ -93,6 +95,7 @@ function SVGIcon(props) {
       style={{ display: 'inline-flex', ...style }}
       role={ariaLabel ? 'img' : undefined}
       aria-label={ariaLabel}
+      aria-hidden={ariaLabel ? undefined : true}
       dangerouslySetInnerHTML={{ __html: result.svg }}
     />
   );
