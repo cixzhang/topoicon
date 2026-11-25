@@ -1623,6 +1623,70 @@
     return best;
   }
 
+  // ------------------------------------------------------------------
+  // GR6 containment + pixel precision
+  // ------------------------------------------------------------------
+
+  var CONTAIN_MIN_SCALE = 0.92;
+
+  function masterBounds(master) {
+    var b = [Infinity, Infinity, -Infinity, -Infinity];
+    master.surfaces.forEach(function (s) {
+      s.outer.forEach(function (p) {
+        if (p[0] < b[0]) b[0] = p[0];
+        if (p[1] < b[1]) b[1] = p[1];
+        if (p[0] > b[2]) b[2] = p[0];
+        if (p[1] > b[3]) b[3] = p[1];
+      });
+    });
+    return b;
+  }
+
+  // One axis: where [lo, hi] goes so it stays inside [m, 24 - m]; with snapOn,
+  // the edge nearer the frame moves onto the pixel grid (px = 24 / size units,
+  // at most half a pixel) and the far edge is trimmed or grown by at most a
+  // quarter pixel so it does not end in a faint sliver. Returns the new
+  // [lo, hi].
+  function containAxis(lo, hi, m, px, snapOn) {
+    if (lo < m) { hi += m - lo; lo = m; }
+    if (hi > 24 - m) { lo -= hi - (24 - m); hi = 24 - m; }
+    if (!snapOn) return [lo, hi];
+    var nearLo = lo - m <= 24 - m - hi;
+    var edge = nearLo ? lo : hi;
+    var snap = Math.round(edge / px) * px - edge;
+    if (Math.abs(snap) <= px / 2 + 1e-9 && lo + snap >= m - 1e-9 && hi + snap <= 24 - m + 1e-9) { lo += snap; hi += snap; }
+    var far = nearLo ? hi : lo;
+    var f = far / px - Math.floor(far / px + 1e-9);
+    var trim = 0;
+    if (nearLo) { if (f > 1e-6 && f < 0.25) trim = -f * px; else if (f > 0.75 && hi + (1 - f) * px <= 24 - m + 1e-9) trim = (1 - f) * px; hi += trim; }
+    else { if (f > 0.75) trim = (1 - f) * px; else if (f > 1e-6 && f < 0.25 && lo - f * px >= m - 1e-9) trim = -f * px; lo += trim; }
+    return [lo, hi];
+  }
+
+  // Map [a0, a1] onto [b0, b1]: [scale, shift].
+  function axisMap(a0, a1, b0, b1) {
+    var k = (a1 - a0) > 1e-9 ? (b1 - b0) / (a1 - a0) : 1;
+    return [k, b0 - a0 * k];
+  }
+
+  function containMaster(master, size, margin, pixelSnap) {
+    var b = masterBounds(master), px = 24 / size;
+    // at 24px the 24u grid is the drawn masters' own grid: snap only when asked
+    var snapOn = pixelSnap === undefined ? size < 24 : !!pixelSnap;
+    var room = 24 - 2 * margin, w = b[2] - b[0], h = b[3] - b[1];
+    var k = Math.min(1, room / Math.max(w, 1e-9), room / Math.max(h, 1e-9));
+    var cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    var x = containAxis(cx - w * k / 2, cx + w * k / 2, margin, px, snapOn);
+    var y = containAxis(cy - h * k / 2, cy + h * k / 2, margin, px, snapOn);
+    var mx = axisMap(b[0], b[2], x[0], x[1]), my = axisMap(b[1], b[3], y[0], y[1]);
+    var moved = Math.abs(mx[0] - 1) > 1e-9 || Math.abs(my[0] - 1) > 1e-9 || Math.abs(mx[1]) > 1e-9 || Math.abs(my[1]) > 1e-9;
+    return {
+      matrix: moved ? [mx[0], 0, 0, my[0], mx[1], my[1]] : null,
+      scale: k, axisScale: [mx[0], my[0]], shift: [mx[1], my[1]],
+      flag: k < CONTAIN_MIN_SCALE ? 'containment: shrunk to ' + k.toFixed(3) + ' to fit the safe area; ship the drawn master' : null
+    };
+  }
+
   function SVGIcon(opts) {
     opts = opts || {};
     var warnings = [];
@@ -1919,6 +1983,25 @@
       }
     }
 
+    // (d2) Containment and pixel precision (GR6): always the last geometric
+    // stage. Ink must stay inside the safe area (the frame minus
+    // opts.safeMargin, default 0, the margin drawn masters use). When it
+    // does not: move it inward when it fits, else scale it about its centre.
+    // Then, below 24px (or with opts.pixelSnap), move it so the outer edge
+    // nearer the frame lands on a whole pixel at the target size (at most half
+    // a pixel, never out of the safe area), and trim or grow the far edge by
+    // at most a quarter pixel, so no sub-pixel sliver renders at an edge. A shrink below
+    // CONTAIN_MIN_SCALE flags the variant for its drawn master.
+    var contained = null;
+    if (opts.containment !== false && master.surfaces.length) {
+      contained = containMaster(master, size, opts.safeMargin || 0, opts.pixelSnap);
+      if (contained.matrix) {
+        master = applyMatrix(master, contained.matrix);
+        washLoops = washLoops.map(function (l) { return applyMatrixToLoop(l, contained.matrix); });
+      }
+      if (contained.flag) warnings.push(contained.flag);
+    }
+
     // (e) Emit.
     if (!master.surfaces.length) {
       warnings.push('no surfaces left after opsz at size ' + size
@@ -1933,6 +2016,8 @@
     master.surfaces.forEach(function (s) { holes += s.holes.length; });
     return {
       svg: svg,
+      bounds: master.surfaces.length ? masterBounds(master) : null,
+      containment: contained,
       warnings: warnings,
       variant: variant,
       requestedVariant: requestedVariant,
@@ -1986,6 +2071,8 @@
     _cloneMaster: cloneMaster,
     _applyOpsz: applyOpsz,
     _applyMatrix: applyMatrix,
+    _containMaster: containMaster,
+    _masterBounds: masterBounds,
     _normalizeWashGeometry: normalizeWashGeometry,
     _defaults: { ink: DEFAULT_INK, wash: DEFAULT_WASH,
                  washOpacity: DEFAULT_WASH_OPACITY }

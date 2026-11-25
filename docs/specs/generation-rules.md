@@ -125,15 +125,24 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Flags:** a master whose stroke differs from the font-matched stroke
   by more than 0.15u (reported, never changed).
 
-### GR6 — Frame constraint
+### GR6 — Containment and pixel precision (last geometric stage)
 
-- **Intent / impact:** heavy weights never touch or cross the 24×24 edge,
-  so icons do not clip or look off-centre in a button.
-- **Inputs:** the generated outline.
-- **Behavior:** if the ink bounds exceed the frame, scale the ink about
-  the frame centre by the smallest factor that brings it inside.
-- **Invariants:** every generated outline is inside `[0, 24]²`.
-- **Flags:** a scale below 0.97 (the drawing needs room at heavy weights).
+- **Intent / impact:** no generated icon is cut at the frame or ends in a faint half-pixel edge, at any weight, size or modifier. Users never see a clipped heavy icon in a button, or a blurry edge at 12 or 16px.
+- **Terms** (glossary): the **safe area** is the **live area**, the frame minus the **padding** (`safeMargin`, default 0u, the margin the drawn masters use). The **pixel grid** is the target size's pixels, `24 / size` units each.
+- **Behavior:** containment is always the last geometric transform in `SVGIcon`, after weight, size, roundness and the matrix (stage 6 of the glyph model).
+  1. **Fit.** If the ink is larger than the safe area, scale it uniformly about its centre by the smallest factor that fits. Then move it inward until it is inside.
+  2. **Pixel precision** (below 24px, or with `pixelSnap: true`). Move the ink so the outer edge nearer the frame lands on a whole pixel: at most half a pixel, never out of the safe area. Then trim or grow the far edge by at most a quarter pixel, so it does not end in a sliver (an edge pixel under 25% coverage).
+  3. **Flag.** A fit below `CONTAIN_MIN_SCALE` (0.92) warns `containment: … ship the drawn master`. The packager then ships the drawn master instead of a shrunken or clipped one.
+- **Invariants and tests:** `test/rules/gr6-containment.test.js` checks:
+  - no generated Lucide variant leaves the safe area (every icon, two weights, three sizes);
+  - the safe margin is kept;
+  - an outer edge on each axis is on the pixel grid below 24px;
+  - overflowing ink is moved or scaled and flagged;
+  - containment can be turned off for tooling.
+- **Real-browser scan:** `scripts/containment-scan-page.js` builds a page that renders every variant at 1× and 2× in Chrome. It compares the ink in the frame with the ink in a view four pixels larger, which catches clipping, and it counts edge slivers. On a production library (50 glyphs; outline and filled; weights 300 and 700; 12, 16 and 24px; plain, slash, badge and plus; 4,800 renders):
+  - clipped renders: **363 → 0**;
+  - renders with an edge sliver at 12/16px: **773 → 318**. Most of the rest are the faint extreme pixel of round caps, dots and modifier marks, which drawn masters have too.
+- **Flags:** `containment: shrunk to k` when k < 0.92.
 
 ### GR7 — Gaps and counters stay open
 

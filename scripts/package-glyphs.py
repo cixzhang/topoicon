@@ -110,7 +110,10 @@ def main():
                 cmp = glyph_score.compare_features(master_svg, svg) if svg else {"missing": [("body", [12, 12])], "extra": [], "merged": [], "split": []}
                 structure = glyph_score.structure_matches(cmp)
                 rec.update(score=round(score, 4), structure={k: v for k, v in cmp.items() if v})
-                if score >= a.threshold and structure:
+                contain = rendered.get("_flags", {}).get("|".join(str(x) for x in (n, m["style"], m["weight"], m["size"])))
+                if contain:
+                    rec["containment"] = contain
+                if score >= a.threshold and structure and not contain:
                     rec["source"] = "generated"
                 else:
                     # refine the transform first; else a small delta on the generated output; else the drawn master
@@ -119,7 +122,7 @@ def main():
                         rec.update(source="delta", delta_bytes=db, full_bytes=full)
                     else:
                         rec["source"] = "drawn"
-                    rec["reason"] = "overlap" if score < a.threshold else "structure"
+                    rec["reason"] = "overlap" if score < a.threshold else ("structure" if not structure else "containment")
                     keep[n].append(m)
             records.append(rec)
     package = dict(man, icons=keep)

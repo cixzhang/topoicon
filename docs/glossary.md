@@ -33,7 +33,7 @@ Pictures come from `node scripts/build-glossary-pictures.js`, which draws the cl
 
 | Term (synonyms) | What it is | Source | Rule · parameter | Detected as |
 |---|---|---|---|---|
-| **Live area** (content area, trim area) and **padding** | The part of the frame the drawing may use, and the empty margin around it. | Material | GR6 frame; GR14 small-size live area | `liveArea.bounds`, `liveArea.padding` |
+| **Live area** (content area, trim area) and **padding** | The part of the frame the drawing may use, and the empty margin around it. | Material | GR6 containment (safe area = live area; padding = `safeMargin`); GR14 small-size live area | `liveArea.bounds`, `liveArea.padding` |
 | **Keyline shapes** (circle, square, portrait, landscape) | Reference shapes that give icons of different shapes the same visual size. | Material | GR14: the keyline decides how the live area grows at small sizes | `keyline` |
 | **Overshoot** | Round shapes extend a little past flat ones so that both look the same size. | type design; Material keylines | keyline rule: a circle extends about 0.4u past a square at 24px | from `keyline` and bounds |
 | **Optical alignment** (optical centring) | Placing a shape by its visual weight, not its box (a play triangle shifts right). | Material | GR6 / GR14 placement | — |
@@ -52,7 +52,7 @@ Pictures come from `node scripts/build-glossary-pictures.js`, which draws the cl
 | **Grade** (`GRAD`) | A small weight change that keeps the same width, for contrast or dark mode. | Material Symbols | GR5 `k` per theme |
 | **Optical size** (`opsz`, scale) | Drawing changes for a size: heavier strokes, simpler detail, less padding at small sizes. | OpenType; Material Symbols; SF Symbols scales | GR9, GR14 |
 | **Stroke contrast** | Thick-thin variation inside one drawing. Icons are usually monoline (no contrast). | type design | GR5 (one stroke per weight) |
-| **Pixel grid**, **pixel snapping** (hinting, grid fitting) | Aligning edges to whole pixels at a target size so that they render crisp. | Carbon; Fluent; OpenType hinting | GR9 grid fit; GR12 pixel clamp; GR16 pixel grid (pixel-art style) |
+| **Pixel grid**, **pixel snapping** (hinting, grid fitting) | Aligning edges to whole pixels at a target size so that they render crisp. | Carbon; Fluent; OpenType hinting | GR6 pixel precision (edges on the pixel grid, no slivers); GR9 grid fit; GR12 pixel clamp; GR16 pixel grid (pixel-art style) |
 | **Ink trap** | A notch cut into a join so that ink does not fill it in at small sizes. | type design | not generated (flag) |
 
 ## Variants and colour
