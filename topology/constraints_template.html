@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lucide constraints — topological limits per icon</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+         margin: 0; color: #1a1a1a; background: #fafafa; }
+  header { background: #111; color: #eee; padding: 18px 24px 14px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; font-weight: 600; }
+  header p { margin: 0; font-size: 13px; color: #bbb; max-width: 1100px; line-height: 1.5; }
+  header p b { color: #fff; }
+  .tabs { display: flex; gap: 0; background: #222; padding: 0 24px; }
+  .tab { background: none; border: none; color: #aaa; font-size: 14px;
+         padding: 10px 18px; cursor: pointer; border-bottom: 3px solid transparent; }
+  .tab.active { color: #fff; border-bottom-color: #4da3ff; }
+  .view { display: none; padding: 20px 24px 40px; max-width: 1240px; margin: 0 auto; }
+  .view.active { display: block; }
+  /* ---- per-icon layout ---- */
+  .picker { display: flex; gap: 20px; align-items: flex-start; }
+  .listcol { width: 360px; flex: none; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .controls input[type=text] { flex: 1 1 140px; padding: 7px 9px; font-size: 14px;
+    border: 1px solid #ccc; border-radius: 6px; }
+  .controls select { padding: 7px 6px; font-size: 13px; border: 1px solid #ccc;
+    border-radius: 6px; background: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+    max-height: 640px; overflow-y: auto; padding-right: 4px; }
+  .cell { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px;
+    padding: 8px 4px 6px; text-align: center; cursor: pointer; }
+  .cell:hover { border-color: #999; }
+  .cell.sel { border-color: #1a73e8; box-shadow: 0 0 0 1px #1a73e8; }
+  .cell svg { width: 40px; height: 40px; }
+  .cell .nm { font-size: 10px; color: #444; word-break: break-all; line-height: 1.25;
+    margin-top: 3px; min-height: 24px; }
+  .cell .dm { font-size: 10px; font-weight: 600; margin-top: 2px; }
+  .more { margin-top: 10px; width: 100%; padding: 8px; font-size: 13px;
+    border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; }
+  .count { font-size: 12px; color: #666; margin: 6px 0 0; }
+  /* ---- detail panel ---- */
+  .detail { flex: 1; min-width: 0; background: #fff; border: 1px solid #e0e0e0;
+    border-radius: 10px; padding: 20px 22px; }
+  .detail h2 { margin: 0 0 2px; font-size: 22px; }
+  .detail .sig { font-size: 13px; color: #666; margin: 0 0 14px; }
+  .detail-top { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+  .big-render { flex: none; text-align: center; }
+  .big-render svg { width: 260px; height: 260px; border: 1px solid #eee;
+    border-radius: 8px; background: #fff; }
+  .big-render .cap { font-size: 12px; color: #666; margin-top: 6px; max-width: 260px; }
+  .ranges { flex: 1; min-width: 260px; }
+  .ranges table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .ranges th { text-align: left; font-weight: 600; padding: 5px 8px 5px 0;
+    color: #444; white-space: nowrap; }
+  .ranges td { padding: 5px 0; }
+  .ranges tr + tr td, .ranges tr + tr th { border-top: 1px solid #f0f0f0; }
+  .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px;
+    border-radius: 10px; color: #fff; }
+  .pill.hole { background: #d62728; } .pill.gap { background: #e67e22; }
+  .pill.notch { background: #9467bd; } .pill.none { background: #888; }
+  .pill.yes { background: #2ca02c; } .pill.no { background: #ccc; color: #555; }
+  .pill.part { background: #e6a817; color: #222; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
+  .chip { font-size: 12px; background: #f2f2f2; border-radius: 6px; padding: 4px 8px; }
+  .chip b { font-weight: 600; }
+  .sizes { display: flex; gap: 18px; margin-top: 14px; align-items: flex-end; }
+  .sizes figure { margin: 0; text-align: center; }
+  .sizes figcaption { font-size: 11px; color: #666; margin-top: 4px; }
+  .sched { margin-top: 18px; }
+  .sched h3 { font-size: 14px; margin: 0 0 8px; }
+  .sched table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .sched th { text-align: left; color: #666; font-weight: 600; padding: 4px 8px 4px 0;
+    border-bottom: 1px solid #e0e0e0; }
+  .sched td { padding: 5px 8px 5px 0; border-bottom: 1px solid #f4f4f4; }
+  .sched tr.ev { cursor: pointer; }
+  .sched tr.ev:hover td { background: #f7f7f7; }
+  .sched tr.ev.sel td { background: #eaf2fe; }
+  .sched .dead { color: #c00; font-weight: 600; }
+  .note { font-size: 12px; color: #666; line-height: 1.5; }
+  /* ---- corpus view ---- */
+  .corpus h2 { font-size: 17px; margin: 26px 0 8px; }
+  .corpus h2:first-child { margin-top: 0; }
+  .corpus p { font-size: 13px; color: #444; line-height: 1.55; max-width: 1000px; }
+  .statgrid { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; }
+  .stat { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px;
+    padding: 12px 16px; min-width: 130px; }
+  .stat .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 12px; color: #666; margin-top: 2px; line-height: 1.35; }
+  .chart { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px;
+    padding: 14px 16px; margin: 10px 0; overflow-x: auto; }
+  .chart svg { display: block; }
+  .legend { font-size: 12px; color: #555; display: flex; gap: 16px; flex-wrap: wrap;
+    margin-top: 6px; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px;
+    margin-right: 5px; vertical-align: -1px; }
+  footer { padding: 20px 24px 30px; font-size: 12px; color: #888; max-width: 1240px;
+    margin: 0 auto; line-height: 1.6; }
+  footer code { background: #eee; padding: 1px 4px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lucide constraints — what limits each icon</h1>
+  <p>Every icon's weight and optical-size limits, computed from its topological
+  structure (<b>R1</b> hole dies at its inradius · <b>R2</b> gap closes at half its
+  width · <b>R3</b> notch splits at half its mouth width · <b>R4</b> δ<sub>max</sub>
+  = min of those · <b>R5</b> visibility cap at 16px · <b>R6</b> opsz death sizes).
+  Data: critical values merged into <b>dist/topology.json</b> (Phase 3) +
+  empirical weight-comp v3. Precision ±0.03u.</p>
+</header>
+<div class="tabs">
+  <button class="tab active" data-view="pericon">Per-icon</button>
+  <button class="tab" data-view="corpus">Corpus overview</button>
+</div>
+
+<div class="view active" id="view-pericon">
+  <div class="picker">
+    <div class="listcol">
+      <div class="controls">
+        <input type="text" id="q" placeholder="Search icons…">
+        <select id="bindfilter">
+          <option value="">Binding: all</option>
+          <option value="gap">gap</option>
+          <option value="hole">hole</option>
+          <option value="notch">notch</option>
+          <option value="none">none</option>
+        </select>
+        <select id="sort">
+          <option value="name">Sort: name</option>
+          <option value="dmax-asc">Sort: δmax ↑ (tightest first)</option>
+          <option value="dmax-desc">Sort: δmax ↓</option>
+          <option value="death-desc">Sort: first death size ↓</option>
+        </select>
+      </div>
+      <div class="grid" id="grid"></div>
+      <button class="more" id="more">Load more</button>
+      <p class="count" id="count"></p>
+    </div>
+    <div class="detail" id="detail"></div>
+  </div>
+</div>
+
+<div class="view corpus" id="view-corpus">
+  <h2>How many icons, and what binds them</h2>
+  <div class="statgrid" id="bindstats"></div>
+  <h2>Max weight offset δ<sub>max</sub> — the topological limit (R4)</h2>
+  <p>Distribution of δ<sub>max</sub> = min(hole inradii, gap half-widths, notch
+  half-widths) across the corpus. The spike at <b>δ = 1.0u</b> is the 2u-gap
+  cluster: gaps 2u wide merge at δ = 1.0. The dashed line at 0.5u is the
+  full-compensation target (2u → 3u stroke).</p>
+  <div class="chart" id="hist-dmax"></div>
+  <h2>Visibility cap δ<sub>vis</sub> at 16px (R5)</h2>
+  <p>The same icons under the visibility rule: a feature of width w stays
+  ≥1px at 16px only while δ ≤ (w − 1.5)/2. The spike at <b>δ = 0.25u</b> is the
+  same 2u-gap cluster seen through the visibility lens: 983 icons sit at
+  δ<sub>vis</sub> = 0.25u, against the empirical build's 974-icon cap at
+  δ = 0.25 — the topological rule reproduces the empirical cluster to
+  within 9 icons.</p>
+  <div class="chart" id="hist-dvis"></div>
+  <h2>Which variations exist</h2>
+  <div class="statgrid" id="varstats"></div>
+  <h2>Topological prediction vs empirical weight-comp</h2>
+  <p>δ<sub>predicted</sub> = min(0.5 target, δ<sub>vis</sub>, δ<sub>fuse</sub>,
+  δ<sub>max</sub> on surviving features), computed purely from structure, against
+  the empirical δ<sub>applied</sub> from the probe-oracle build. Agreement is
+  computed here from the two data files; the full cross-check interpretation
+  is in TOPOLOGY.md §11.</p>
+  <div class="statgrid" id="predstats"></div>
+  <h2>Icons × axes feasibility</h2>
+  <p>Icons sorted by δ<sub>max</sub> (tightest left, unconstrained right) and
+  binned into 48 columns of ~50 icons. Cell shade = fraction of the bin that
+  participates in that axis. The weight rows show where the feasible boundary
+  sits; FILL / opsz / duotone / morph are structural, so they stay flat.</p>
+  <div class="chart" id="heatmap"></div>
+  <h2>The constraint landscape: δ<sub>max</sub> vs first death size</h2>
+  <p>Each dot is an icon: horizontal = how much weight it can take, vertical =
+  the render size below which its first detail dies (log scale). Gap-bound
+  icons cluster at δ = 1.0; the icons in the top-left corner are the doubly
+  constrained ones — little weight headroom and detail that dies large.</p>
+  <div class="chart" id="scatter"></div>
+  <div class="legend">
+    <span><span class="sw" style="background:#e67e22"></span>gap-bound</span>
+    <span><span class="sw" style="background:#d62728"></span>hole-bound</span>
+    <span><span class="sw" style="background:#9467bd"></span>notch-bound</span>
+  </div>
+</div>
+
+<footer id="meta"></footer>
+
+<script>
+const DATA = __CONSTRAINTS_DATA__;
+const RECS = DATA.records;
+const AGG = DATA.agg;
+const BIND_COLOR = { gap: "#e67e22", hole: "#d62728", notch: "#9467bd", none: "#888" };
+const SVG_ATTRS = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+
+const byName = {};
+RECS.forEach(r => byName[r.n] = r);
+
+// ---------- icon rendering with highlight overlay ----------
+function bindingFeature(r) {
+  if (r.bind === "hole" && r.holes.length) {
+    let best = r.holes[0];
+    r.holes.forEach(h => { if (h.r < best.r) best = h; });
+    return { kind: "hole", f: best };
+  }
+  if (r.bind === "gap" && r.gaps.length) {
+    let best = r.gaps[0];
+    r.gaps.forEach(g => { if (g.dm < best.dm) best = g; });
+    return { kind: best.kind, f: best };
+  }
+  if (r.bind === "notch" && r.notches.length) {
+    let best = r.notches[0];
+    r.notches.forEach(n => { if (n.ds < best.ds) best = n; });
+    return { kind: "notch", f: best };
+  }
+  return null;
+}
+
+function featureOverlay(kind, f, color) {
+  // Returns SVG overlay markup in the 24x24 coordinate space.
+  // NOTE: every solid dot carries an explicit stroke="none" — the
+  // rendering <svg> sets stroke="currentColor" stroke-width="2"
+  // for the icon paths, and overlay circles inherit it; without
+  // stroke="none" the 2u black stroke covers the small dots
+  // (verified: a dot on a black boundary rendered 33% purple
+  // without it, 100% with it).
+  if (kind === "hole") {
+    return '<circle cx="' + f.c[0] + '" cy="' + f.c[1] + '" r="' + f.r +
+      '" fill="' + color + '" fill-opacity="0.18" stroke="' + color +
+      '" stroke-width="0.18"/>' +
+      '<circle cx="' + f.c[0] + '" cy="' + f.c[1] + '" r="0.28" fill="' + color + '" stroke="none"/>';
+  }
+  if (kind === "gap" || kind === "merge" || kind === "notch") {
+    if (!f.seg) return "";
+    const s = f.seg;
+    const mx = (s[0][0] + s[1][0]) / 2, my = (s[0][1] + s[1][1]) / 2;
+    const len = Math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]);
+    const halo = Math.max(1.4, len * 0.9);
+    return '<circle cx="' + mx.toFixed(2) + '" cy="' + my.toFixed(2) + '" r="' + halo.toFixed(2) +
+      '" fill="' + color + '" fill-opacity="0.16" stroke="' + color +
+      '" stroke-width="0.2" stroke-dasharray="0.5 0.4"/>' +
+      '<line x1="' + s[0][0] + '" y1="' + s[0][1] + '" x2="' + s[1][0] +
+      '" y2="' + s[1][1] + '" stroke="' + color + '" stroke-width="0.5" stroke-linecap="round"/>' +
+      '<circle cx="' + s[0][0] + '" cy="' + s[0][1] + '" r="0.55" fill="' + color + '" stroke="none"/>' +
+      '<circle cx="' + s[1][0] + '" cy="' + s[1][1] + '" r="0.55" fill="' + color + '" stroke="none"/>';
+  }
+  if (kind === "island") {
+    if (!f.c) return "";
+    return '<circle cx="' + f.c[0] + '" cy="' + f.c[1] + '" r="' + (f.w / 2) +
+      '" fill="none" stroke="' + color + '" stroke-width="0.18" stroke-dasharray="0.5 0.4"/>' +
+      '<circle cx="' + f.c[0] + '" cy="' + f.c[1] + '" r="0.28" fill="' + color + '" stroke="none"/>';
+  }
+  return "";
+}
+
+function iconSVG(r, highlight, cls) {
+  let ov = "";
+  if (highlight) ov = featureOverlay(highlight.kind, highlight.f, BIND_COLOR[r.bind] || "#d62728");
+  return '<svg class="' + (cls || "") + '" viewBox="0 0 24 24" ' + SVG_ATTRS +
+    '>' + r.svg + ov + "</svg>";
+}
+
+function fmt(v, digits) {
+  if (v === null || v === undefined) return "—";
+  return Number(v).toFixed(digits === undefined ? 3 : digits);
+}
+
+function bindingLabel(r) {
+  const b = bindingFeature(r);
+  if (!b) return "No binding constraint — a single open stroke with no holes, gaps, or notches. Weight offset is topologically unbounded.";
+  const f = b.f;
+  if (b.kind === "hole")
+    return "Binding hole: inradius <b>" + fmt(f.r) + "u</b> (width " + fmt(f.w) +
+      "u). The hole closes when the offset reaches its inradius — δ<sub>max</sub> = " + fmt(f.r) + "u. Dies below " + fmt(f.death, 1) + "px.";
+  if (b.kind === "gap" || b.kind === "merge")
+    return "Binding " + b.kind + ": width <b>" + fmt(f.w) + "u</b> between surfaces " +
+      f.surfaces.join(" and ") + ". The " + b.kind + " closes at half its width — δ<sub>max</sub> = " + fmt(f.dm) + "u. Dies below " + fmt(f.death, 1) + "px.";
+  if (b.kind === "notch")
+    return "Binding notch: mouth width <b>" + fmt(f.w) + "u</b>" + (f.waist ? " (hole waist)" : "") +
+      ". The notch encloses a new hole when the offset reaches half its mouth — δ<sub>max</sub> = " + fmt(f.ds) + "u. Dies below " + fmt(f.death, 1) + "px.";
+  return "";
+}
+
+// ---------- detail panel ----------
+let current = null;   // selected record
+let currentHL = null; // current highlight {kind, f}
+
+function deadAt(r, sizePx) {
+  return r.sched.filter(e => e.size > sizePx).length;
+}
+
+function showDetail(name, hlOverride) {
+  const r = byName[name];
+  if (!r) return;
+  current = r;
+  currentHL = hlOverride || bindingFeature(r);
+  const b = bindingFeature(r);
+  const axes = [];
+  axes.push(r.dpred !== null && r.dpred >= 0.5
+    ? '<span class="chip"><b>weight</b> full (δ≥0.5)</span>'
+    : (r.dpred !== null && r.dpred > 0
+      ? '<span class="chip"><b>weight</b> partial (δ=' + fmt(r.dpred, 2) + ')</span>'
+      : '<span class="chip"><b>weight</b> none</span>'));
+  axes.push(sum(r.sig[1]) > 0
+    ? '<span class="chip"><b>FILL</b> yes (' + sum(r.sig[1]) + ' holes)</span>'
+    : '<span class="chip"><b>FILL</b> no (0 holes)</span>');
+  axes.push(r.sched.length
+    ? '<span class="chip"><b>opsz</b> ' + r.sched.length + ' scheduled deaths</span>'
+    : '<span class="chip"><b>opsz</b> no detail to collapse</span>');
+  axes.push(r.duotone ? '<span class="chip"><b>color</b> duotone variant</span>'
+    : '<span class="chip"><b>color</b> single-color only</span>');
+  axes.push(r.morph > 1 ? '<span class="chip"><b>morph</b> ' + (r.morph - 1) + ' same-signature icons</span>'
+    : '<span class="chip"><b>morph</b> unique signature</span>');
+
+  let schedRows = "";
+  r.sched.forEach((e, i) => {
+    const sel = currentHL && currentHL.schedIdx === i ? ' class="ev sel"' : ' class="ev"';
+    schedRows += "<tr" + sel + " data-sched=\"" + i + "\"><td>" + fmt(e.size, 1) + "px</td><td>" +
+      e.kind + "</td><td>" + fmt(e.w) + "u</td><td>dies below " + fmt(e.size, 1) + "px</td></tr>";
+  });
+  const schedHTML = r.sched.length
+    ? '<table><tr><th>Death size</th><th>Feature</th><th>Width</th><th></th></tr>' + schedRows + "</table>" +
+      '<p class="note">Click a row to highlight that feature. As the render size shrinks, features die largest-first.</p>'
+    : '<p class="note">No scheduled deaths — nothing in this icon drops below 1px before 1px render size.</p>';
+
+  const sizesHTML = [24, 16, 12, 8].map(s =>
+    '<figure>' + iconSVG(r, null) .replace("<svg", '<svg width="' + s + '" height="' + s + '"') +
+    "<figcaption>" + s + "px · " + deadAt(r, s) + " dead</figcaption></figure>").join("");
+
+  document.getElementById("detail").innerHTML =
+    "<h2>" + r.n + '</h2><p class="sig">' + r.sig[0] + " surface" + (r.sig[0] > 1 ? "s" : "") +
+    " · holes [" + r.sig[1].join(", ") + "] · " +
+    '<span class="pill ' + r.bind + '">' + (r.bind === "none" ? "unconstrained" : r.bind + "-bound") + "</span></p>" +
+    '<div class="detail-top"><div class="big-render">' + iconSVG(r, currentHL) +
+    '<p class="cap">' + bindingLabel(r) + "</p></div>" +
+    '<div class="ranges"><table>' +
+    row("δ<sub>max</sub> (topology, R4)", r.dmax === null ? "unbounded" : "<span class='num'>" + fmt(r.dmax) + "u</span> · binds on " + r.bind) +
+    row("δ<sub>vis</sub> (16px, R5)", r.dvis === null ? "—" : "<span class='num'>" + fmt(r.dvis) + "u</span>") +
+    row("δ<sub>fuse</sub> (0.5u floor)", r.dfuse === null ? "—" : "<span class='num'>" + fmt(r.dfuse) + "u</span>") +
+    row("δ<sub>max</sub> surviving", r.dsurv === null ? "—" : "<span class='num'>" + fmt(r.dsurv) + "u</span>") +
+    row("δ<sub>predicted</sub> (topo)", r.dpred === null ? "—" : "<span class='num'>" + fmt(r.dpred, 2) + "u</span>") +
+    row("δ<sub>applied</sub> (empirical)", (r.demp === null ? "—" : "<span class='num'>" + fmt(r.demp, 2) + "u</span>") +
+      (r.ebinder ? " · binder: " + r.ebinder : "")) +
+    row("First detail death", r.death1 === null ? "—" : "<span class='num'>" + fmt(r.death1, 1) + "px</span>") +
+    row("Deaths at 16px / 12px", "<span class='num'>" + r.d16 + " / " + r.d12 + "</span>") +
+    "</table>" +
+    '<div class="chips" style="margin-top:12px">' +
+    '<span class="chip"><b>outline</b> ✓</span>' +
+    '<span class="chip"><b>filled</b> ' + (r.filled ? "✓" : "—") + "</span>" +
+    '<span class="chip"><b>duotone</b> ' + (r.duotone ? "✓" : "—") + "</span></div>" +
+    '<div class="chips">' + axes.join("") + "</div>" +
+    '<div class="sizes">' + sizesHTML + "</div></div></div>" +
+    '<div class="sched"><h3>opsz schedule — ' + r.sched.length + ' events</h3>' + schedHTML + "</div>";
+
+  document.querySelectorAll("#detail tr.ev").forEach(tr => {
+    tr.addEventListener("click", () => {
+      const e = r.sched[+tr.dataset.sched];
+      let hl = null;
+      if (e.ref !== null && e.ref !== undefined) {
+        if (e.kind === "hole") hl = { kind: "hole", f: r.holes[e.ref], schedIdx: +tr.dataset.sched };
+        else if (e.kind === "gap" || e.kind === "merge") hl = { kind: e.kind, f: r.gaps[e.ref], schedIdx: +tr.dataset.sched };
+        else if (e.kind === "island") hl = { kind: "island", f: r.islands[e.ref], schedIdx: +tr.dataset.sched };
+        else if (e.kind === "notch") hl = { kind: "notch", f: r.notches[e.ref], schedIdx: +tr.dataset.sched };
+      }
+      showDetail(r.n, hl);
+    });
+  });
+  document.querySelectorAll("#grid .cell").forEach(c =>
+    c.classList.toggle("sel", c.dataset.name === name));
+}
+
+function row(th, td) { return "<tr><th>" + th + "</th><td>" + td + "</td></tr>"; }
+function sum(a) { return a.reduce((x, y) => x + y, 0); }
+
+// ---------- grid: filter / sort / chunked render ----------
+let filtered = RECS.slice();
+let shown = 0;
+const CHUNK = 120;
+
+function applyFilter() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const bf = document.getElementById("bindfilter").value;
+  const s = document.getElementById("sort").value;
+  filtered = RECS.filter(r =>
+    (!q || r.n.indexOf(q) !== -1) && (!bf || r.bind === bf));
+  if (s === "name") filtered.sort((a, b) => a.n < b.n ? -1 : 1);
+  else if (s === "dmax-asc") filtered.sort((a, b) =>
+    (a.dmax === null ? 1e9 : a.dmax) - (b.dmax === null ? 1e9 : b.dmax));
+  else if (s === "dmax-desc") filtered.sort((a, b) =>
+    (b.dmax === null ? -1 : b.dmax) - (a.dmax === null ? -1 : a.dmax));
+  else if (s === "death-desc") filtered.sort((a, b) =>
+    (b.death1 === null ? -1 : b.death1) - (a.death1 === null ? -1 : a.death1));
+  shown = 0;
+  document.getElementById("grid").innerHTML = "";
+  renderMore();
+  document.getElementById("count").textContent =
+    filtered.length + " icons match" + (bf ? " · binding: " + bf : "");
+}
+
+function renderMore() {
+  const grid = document.getElementById("grid");
+  const next = filtered.slice(shown, shown + CHUNK);
+  next.forEach(r => {
+    const d = document.createElement("div");
+    d.className = "cell" + (current && current.n === r.n ? " sel" : "");
+    d.dataset.name = r.n;
+    const dm = r.dmax === null ? "δ ∞" : "δ " + fmt(r.dmax, 2);
+    d.innerHTML = iconSVG(r, null) + '<div class="nm">' + r.n + "</div>" +
+      '<div class="dm" style="color:' + BIND_COLOR[r.bind] + '">' + dm + " · " + r.bind + "</div>";
+    d.addEventListener("click", () => showDetail(r.n));
+    grid.appendChild(d);
+  });
+  shown += next.length;
+  document.getElementById("more").style.display =
+    shown < filtered.length ? "block" : "none";
+}
+
+document.getElementById("q").addEventListener("input", applyFilter);
+document.getElementById("bindfilter").addEventListener("change", applyFilter);
+document.getElementById("sort").addEventListener("change", applyFilter);
+document.getElementById("more").addEventListener("click", renderMore);
+
+// ---------- corpus view ----------
+function stat(v, k) {
+  return '<div class="stat"><div class="v">' + v + '</div><div class="k">' + k + "</div></div>";
+}
+function pct(n, d) { return (100 * n / d).toFixed(1) + "%"; }
+
+(function bindStats() {
+  const b = AGG.binding, n = AGG.n;
+  document.getElementById("bindstats").innerHTML =
+    stat(n.toLocaleString(), "icons analyzed") +
+    stat(b.gap.toLocaleString(), "gap-bound (" + pct(b.gap, n) + ")") +
+    stat(b.hole.toLocaleString(), "hole-bound (" + pct(b.hole, n) + ")") +
+    stat(b.notch.toLocaleString(), "notch-bound (" + pct(b.notch, n) + ")") +
+    stat(b.none.toLocaleString(), "unconstrained (" + pct(b.none, n) + ") — single open strokes") +
+    stat(AGG.deaths.at_16.toLocaleString(), "feature deaths at 16px (opsz schedule)") +
+    stat(AGG.deaths.at_12.toLocaleString(), "feature deaths at 12px (opsz schedule)");
+})();
+
+(function varStats() {
+  const v = AGG.variants, n = AGG.n;
+  document.getElementById("varstats").innerHTML =
+    stat(v.filled.toLocaleString(), "have a filled variant (" + pct(v.filled, n) + ")") +
+    stat(v.duotone.toLocaleString(), "have a duotone variant (" + pct(v.duotone, n) + ")") +
+    stat(v.fill_participates.toLocaleString(), "FILL participates — ≥1 hole (" + pct(v.fill_participates, n) + ")") +
+    stat(v.weight_full_pred.toLocaleString(), "full weight comp, δ<sub>pred</sub> ≥ 0.5 (" + pct(v.weight_full_pred, n) + ")") +
+    stat(v.weight_meaningful_pred.toLocaleString(), "meaningful weight comp, δ<sub>pred</sub> ≥ 0.25 (" + pct(v.weight_meaningful_pred, n) + ")") +
+    stat(v.morphable.toLocaleString(), "morphable — signature shared (" + pct(v.morphable, n) + ")") +
+    stat(v.has_schedule.toLocaleString(), "have an opsz schedule (" + pct(v.has_schedule, n) + ")");
+})();
+
+(function predStats() {
+  const p = AGG.pred_vs_emp;
+  document.getElementById("predstats").innerHTML =
+    stat(p.exact.toLocaleString(), "exact matches (" + pct(p.exact, p.n) + ")") +
+    stat(p.within_002.toLocaleString(), "within ±0.02u (" + pct(p.within_002, p.n) + ")") +
+    stat(p.within_005.toLocaleString(), "within ±0.05u (" + pct(p.within_005, p.n) + ")") +
+    stat(p.mean_abs_diff.toFixed(3) + "u", "mean |δ<sub>pred</sub> − δ<sub>applied</sub>|") +
+    stat(p.pred_gt_emp.toLocaleString(), "predicted &gt; applied") +
+    stat(p.pred_lt_emp.toLocaleString(), "predicted &lt; applied");
+})();
+
+function histogramSVG(hist, markers, color) {
+  const counts = hist.counts.slice(0, 60).concat([hist.counts[61]]);
+  const max = Math.max.apply(null, counts);
+  const W = 1000, H = 230, ML = 44, MR = 10, MT = 10, MB = 30;
+  const iw = W - ML - MR, ih = H - MT - MB;
+  const bw = iw / counts.length;
+  let s = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">';
+  for (let g = 0; g <= 4; g++) {
+    const y = MT + ih - (ih * g / 4);
+    s += '<line x1="' + ML + '" y1="' + y + '" x2="' + (W - MR) + '" y2="' + y +
+      '" stroke="#eee" stroke-width="1"/>';
+    s += '<text x="' + (ML - 6) + '" y="' + (y + 4) + '" font-size="10" fill="#888" text-anchor="end">' +
+      Math.round(max * g / 4) + "</text>";
+  }
+  counts.forEach((c, i) => {
+    const h = ih * c / max;
+    const x = ML + i * bw;
+    s += '<rect x="' + x.toFixed(1) + '" y="' + (MT + ih - h).toFixed(1) +
+      '" width="' + Math.max(bw - 1, 1).toFixed(1) + '" height="' + h.toFixed(1) +
+      '" fill="' + color + '"><title>' + (i < 60
+        ? (i / 10).toFixed(1) + "–" + ((i + 1) / 10).toFixed(1) + "u: " + c + " icons"
+        : "≥6.0u: " + c + " icons") + "</title></rect>";
+  });
+  markers.forEach((m, mi) => {
+    const x = ML + (m.x / 6.1) * iw;
+    s += '<line x1="' + x.toFixed(1) + '" y1="' + MT + '" x2="' + x.toFixed(1) +
+      '" y2="' + (MT + ih) + '" stroke="#c00" stroke-width="1.5" stroke-dasharray="4 3"/>';
+    // Stagger label heights so adjacent markers don't collide; white
+    // backing so the label reads over tall bars.
+    const ly = MT + 12 + (mi % 2) * 16;
+    const tw = m.label.length * 6.2 + 6;
+    s += '<rect x="' + (x + 2).toFixed(1) + '" y="' + (ly - 11) + '" width="' + tw.toFixed(0) +
+      '" height="14" fill="#fff" fill-opacity="0.88"/>';
+    s += '<text x="' + (x + 5).toFixed(1) + '" y="' + ly + '" font-size="11" fill="#c00">' + m.label + "</text>";
+  });
+  for (let t = 0; t <= 6; t++) {
+    const x = ML + (t / 6.1) * iw;
+    s += '<text x="' + x.toFixed(1) + '" y="' + (H - 8) + '" font-size="10" fill="#888" text-anchor="middle">' + (t === 6 ? "6u+" : t + "u") + "</text>";
+  }
+  s += "</svg>";
+  return s;
+}
+
+document.getElementById("hist-dmax").innerHTML = histogramSVG(AGG.dmax_hist, [
+  { x: 0.5, label: "0.5u target" },
+  { x: 1.0, label: "1.0u · 2u-gap cluster (" + AGG.dmax_cluster_100 + " icons)" }
+], "#1a73e8") + '<p class="note">' + AGG.dmax_hist.null +
+  " icons have no topological limit (unconstrained) and are not in this histogram.</p>";
+
+document.getElementById("hist-dvis").innerHTML = histogramSVG(AGG.dvis_hist, [
+  { x: 0.25, label: "0.25u · 2u-gap cluster (" + AGG.dvis_cluster_025 + " icons)" },
+  { x: 0.5, label: "0.5u target" }
+], "#e67e22") + '<p class="note">' + AGG.dvis_hist.null +
+  " icons have no visibility cap and are not in this histogram.</p>";
+
+(function heatmap() {
+  const hm = AGG.heatmap;
+  const rows = hm.rows, ncols = hm.cols.length;
+  const CW = 17, CH = 22, ML = 130, MT = 8;
+  const W = ML + ncols * CW + 10, H = MT + rows.length * CH + 26;
+  const labels = { weight_full: "weight full (δ≥0.5)", weight_any: "weight any (δ>0)",
+    fill: "FILL (has holes)", opsz: "opsz (has schedule)", duotone: "duotone variant",
+    morph: "morphable" };
+  let s = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">';
+  rows.forEach((row, ri) => {
+    const y = MT + ri * CH;
+    s += '<text x="' + (ML - 8) + '" y="' + (y + CH / 2 + 4) + '" font-size="11" fill="#444" text-anchor="end">' +
+      labels[row.axis] + "</text>";
+    row.cells.forEach((f, ci) => {
+      const col = hm.cols[ci];
+      const shade = Math.round(255 - f * 190);
+      const fill = "rgb(" + shade + "," + Math.round(255 - f * 120) + ",255)";
+      const bg = f === 0 ? "#f4f4f4" : fill;
+      s += '<rect x="' + (ML + ci * CW) + '" y="' + y + '" width="' + (CW - 1) +
+        '" height="' + (CH - 1) + '" fill="' + bg + '"><title>' + labels[row.axis] +
+        " · bin " + (ci + 1) + " (δ " + (col.dmax_lo === null ? "∞" : col.dmax_lo) + "–" +
+        (col.dmax_hi === null ? "∞" : col.dmax_hi) + "u, n=" + col.n + "): " +
+        Math.round(f * 100) + "%</title></rect>";
+    });
+  });
+  s += '<text x="' + ML + '" y="' + (H - 6) + '" font-size="10" fill="#888">δmax tightest →</text>';
+  s += '<text x="' + (ML + ncols * CW) + '" y="' + (H - 6) + '" font-size="10" fill="#888" text-anchor="end">→ unconstrained</text>';
+  s += "</svg>";
+  document.getElementById("heatmap").innerHTML = s;
+})();
+
+(function scatter() {
+  const pts = AGG.scatter;
+  const W = 1000, H = 330, ML = 48, MR = 12, MT = 12, MB = 32;
+  const iw = W - ML - MR, ih = H - MT - MB;
+  const XMAX = 6.5, YMIN = 1, YMAX = 250;
+  const lx = v => ML + (v / XMAX) * iw;
+  const ly = v => MT + ih - (Math.log10(v / YMIN) / Math.log10(YMAX / YMIN)) * ih;
+  let s = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">';
+  [1, 2, 5, 10, 20, 50, 100, 200].forEach(t => {
+    const y = ly(t);
+    s += '<line x1="' + ML + '" y1="' + y.toFixed(1) + '" x2="' + (W - MR) + '" y2="' + y.toFixed(1) + '" stroke="#f0f0f0"/>';
+    s += '<text x="' + (ML - 6) + '" y="' + (y + 3).toFixed(1) + '" font-size="10" fill="#888" text-anchor="end">' + t + "px</text>";
+  });
+  for (let t = 0; t <= 6; t++) {
+    const x = lx(t);
+    s += '<line x1="' + x.toFixed(1) + '" y1="' + MT + '" x2="' + x.toFixed(1) + '" y2="' + (MT + ih) + '" stroke="#f6f6f6"/>';
+    s += '<text x="' + x.toFixed(1) + '" y="' + (H - 10) + '" font-size="10" fill="#888" text-anchor="middle">' + t + "u</text>";
+  }
+  pts.forEach(p => {
+    s += '<circle cx="' + lx(p[0]).toFixed(1) + '" cy="' + ly(p[1]).toFixed(1) +
+      '" r="2.2" fill="' + BIND_COLOR[p[2]] + '" fill-opacity="0.55"><title>δmax ' +
+      p[0] + "u · first death " + p[1] + "px · " + p[2] + "-bound</title></circle>";
+  });
+  s += "</svg>";
+  document.getElementById("scatter").innerHTML = s +
+    '<p class="note">' + pts.length.toLocaleString() +
+    " icons plotted (unconstrained icons and icons with no scheduled death excluded). Vertical axis is log scale.</p>";
+})();
+
+// ---------- tabs ----------
+document.querySelectorAll(".tab").forEach(t => {
+  t.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+    t.classList.add("active");
+    document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+    document.getElementById("view-" + t.dataset.view).classList.add("active");
+  });
+});
+
+// ---------- footer + init ----------
+document.getElementById("meta").innerHTML =
+  "Built from <code>dist/topology.json</code> (merged <code>'critical'</code> keys from the Phase 3 run, " +
+  DATA.meta.critical_records + " records; merged-data sha256 <code>" +
+  DATA.meta.critical_merged_sha256.slice(0, 12) + "…</code>) + <code>generated/opsz-comp-lucide.json</code>. " +
+  "Gap segments are exact segment–segment minima on 0.02u-flattened polygons; " +
+  "notch waist segments are drawing aids tied to the recorded width. " +
+  "Hole highlights are the inscribed circles (incenter + inradius) from the critical data. " +
+  "Build: <code>topology/build_constraints_data.py</code> → <code>topology/constraints_data.json</code> → this page.";
+
+applyFilter();
+// Deep links: #corpus opens the corpus tab; #icon=<name> selects an icon.
+const _hash = location.hash || "";
+if (_hash.indexOf("corpus") !== -1) {
+  document.querySelector('.tab[data-view="corpus"]').click();
+}
+const _m = _hash.match(/icon=([^&]+)/);
+if (_m && byName[decodeURIComponent(_m[1])]) showDetail(decodeURIComponent(_m[1]));
+else showDetail("settings");
+</script>
+</body>
+</html>

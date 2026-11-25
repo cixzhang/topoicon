@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lucide × Topology — gallery</title>
+<style>
+  :root { --ink: #111; --muted: #666; --line: #ddd; --bg: #fafafa; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0;
+         padding: 0 24px 48px; background: var(--bg); color: var(--ink); }
+  header.page { max-width: 1240px; margin: 0 auto; padding: 24px 0 12px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lede { color: var(--muted); font-size: 14px; line-height: 1.5;
+           margin: 0 0 6px; max-width: 860px; }
+  p.stats { font-size: 13px; color: var(--muted); margin: 0; }
+  p.stats b { color: var(--ink); }
+  .controls { position: sticky; top: 0; z-index: 10; background: var(--bg);
+              padding: 10px 0; border-bottom: 1px solid var(--line);
+              max-width: 1240px; margin: 0 auto; }
+  .controls .row { display: flex; flex-wrap: wrap; gap: 8px;
+                   align-items: center; }
+  #search { flex: 1 1 220px; font-size: 14px; padding: 8px 10px;
+            border: 1px solid #bbb; border-radius: 6px; background: #fff; }
+  select { font-size: 13px; padding: 7px 6px; border: 1px solid #bbb;
+           border-radius: 6px; background: #fff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font-size: 12.5px; padding: 5px 10px; border: 1px solid #bbb;
+          border-radius: 999px; background: #fff; cursor: pointer; }
+  .chip.active { background: #111; color: #fff; border-color: #111; }
+  .chip .n { color: #888; font-variant-numeric: tabular-nums; }
+  .chip.active .n { color: #bbb; }
+  #count { font-size: 13px; color: var(--muted); margin-left: auto;
+           white-space: nowrap; }
+  .legend { font-size: 12.5px; color: var(--muted); margin-top: 8px;
+            display: flex; flex-wrap: wrap; gap: 4px 18px; }
+  .legend .sw { display: inline-block; width: 11px; height: 11px;
+                border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+  .legend .hole-sw { display: inline-block; width: 11px; height: 11px;
+                     border-radius: 2px; vertical-align: -1px; margin-right: 4px;
+                     border: 1.5px dashed #222; background:
+                     repeating-linear-gradient(45deg, #fff 0 2px, #bbb 2px 3px); }
+  main { max-width: 1240px; margin: 0 auto; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+          gap: 12px; margin-top: 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px;
+          padding: 10px 12px 9px; overflow: hidden; }
+  .card h2 { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+             font-size: 13px; font-weight: 600; margin: 0 0 8px;
+             display: flex; justify-content: space-between; gap: 8px;
+             align-items: baseline; }
+  .card h2 .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card h2 .chi { font-family: system-ui, sans-serif; font-size: 12px;
+                  font-weight: 600; color: #444; white-space: nowrap;
+                  font-variant-numeric: tabular-nums; }
+  .views { display: flex; gap: 10px; justify-content: center; }
+  .views figure { margin: 0; text-align: center; }
+  .views .box { width: 96px; height: 96px; border: 1px solid #eee;
+                border-radius: 6px; background: #fff; }
+  .views svg { width: 96px; height: 96px; display: block; }
+  .views figcaption { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .orig svg { color: #111; }
+  .props { font-size: 12px; color: #333; margin: 8px 0 0; line-height: 1.45;
+           font-variant-numeric: tabular-nums; }
+  .props .flag { color: #7a5c00; }
+  #sentinel { height: 40px; }
+  #empty { display: none; text-align: center; color: var(--muted);
+           padding: 60px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<pattern id="hole-hatch" width="1.6" height="1.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<line x1="0" y1="0" x2="0" y2="1.6" stroke="#999" stroke-width="0.28"/>
+</pattern>
+</defs></svg>
+
+<header class="page">
+  <h1>Lucide &times; Topology — gallery</h1>
+  <p class="lede">Every Lucide outline icon next to its topological representation:
+  the icon decomposed into exclusive (disjoint) surfaces, one color per surface,
+  holes hatched and dashed. Node counts are control points; &chi; is the Euler
+  characteristic (surfaces &minus; holes).</p>
+  <p class="stats" id="stats"></p>
+</header>
+
+<div class="controls">
+  <div class="row">
+    <input id="search" type="search" placeholder="Search icon name&hellip;" autocomplete="off">
+    <label style="font-size:13px;color:#666">Sort
+      <select id="sort">
+        <option value="name">Name A&ndash;Z</option>
+        <option value="surfaces">Most surfaces</option>
+        <option value="holes">Most holes</option>
+        <option value="nodes">Most nodes</option>
+      </select>
+    </label>
+    <span id="count"></span>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="legend">
+    <span><span class="sw" style="background:#e6194b"></span><span class="sw" style="background:#3cb44b"></span><span class="sw" style="background:#4363d8"></span> one color per surface</span>
+    <span><span class="hole-sw"></span> hole (hatched, dashed outline)</span>
+    <span>loop outlines in a darker shade of the surface color</span>
+  </div>
+</div>
+
+<main>
+  <div id="grid"></div>
+  <div id="empty">No icons match.</div>
+  <div id="sentinel"></div>
+</main>
+
+<script id="gallery-data" type="application/json">__GALLERY_DATA__</script>
+<script>
+const DATA = JSON.parse(document.getElementById('gallery-data').textContent);
+const PALETTE = ["#e6194b","#3cb44b","#4363d8","#f58231","#911eb4","#46f0f0",
+  "#f032e6","#bcf60c","#fabebe","#008080","#e6beff","#9a6324","#800000",
+  "#aaffc3","#808000"];
+const PAGE = 60;
+
+function darken(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.round(((n >> 16) & 255) * f), g = Math.round(((n >> 8) & 255) * f),
+        b = Math.round((n & 255) * f);
+  return `rgb(${r},${g},${b})`;
+}
+
+// Per-icon derived facts. rec: {n, o, s:[[outer,[holes...]],...],
+// h:[holes per surface, desc], nd:nodes, d:max depth, dot:#dot-like, isl:#islands}
+function chiOf(r) { return r.s.length - r.h.reduce((a, b) => a + b, 0); }
+function holesOf(r) { return r.h.reduce((a, b) => a + b, 0); }
+
+const FILTERS = [
+  ["all", "All", () => true],
+  ["single", "Single surface", r => r.s.length === 1],
+  ["donut", "Donut (1 surf, 1 hole)", r => r.s.length === 1 && holesOf(r) === 1],
+  ["multi", "Multi-surface", r => r.s.length >= 2],
+  ["holed", "Has holes", r => holesOf(r) >= 1],
+  ["multihole", "Multi-hole surface", r => r.h.length && r.h[0] >= 2],
+  ["island", "Has island", r => r.isl >= 1],
+  ["dotonly", "Dot-only", r => r.dot === r.s.length],
+];
+const FILTER_COUNTS = {};
+for (const [key, , fn] of FILTERS) FILTER_COUNTS[key] = DATA.filter(fn).length;
+
+const SORTERS = {
+  name: (a, b) => a.n < b.n ? -1 : 1,
+  surfaces: (a, b) => b.s.length - a.s.length || (a.n < b.n ? -1 : 1),
+  holes: (a, b) => holesOf(b) - holesOf(a) || (a.n < b.n ? -1 : 1),
+  nodes: (a, b) => b.nd - a.nd || (a.n < b.n ? -1 : 1),
+};
+
+const state = { q: "", f: "all", s: "name" };
+let shown = [];
+let rendered = 0;
+
+const grid = document.getElementById("grid");
+const countEl = document.getElementById("count");
+const emptyEl = document.getElementById("empty");
+const searchEl = document.getElementById("search");
+const sortEl = document.getElementById("sort");
+const chipsEl = document.getElementById("chips");
+
+function mapSvg(r) {
+  // Pass 1: hole hatches (under everything — fills never cover a hole,
+  // islands drawn later cover the hatch where they sit).
+  // Pass 2: surface fills. Pass 3: loop outlines (outer solid darker,
+  // holes dashed dark).
+  let hatch = "", fill = "", lines = "";
+  r.s.forEach((surf, k) => {
+    const [outer, holes] = surf;
+    const color = PALETTE[k % PALETTE.length];
+    const dark = darken(color, 0.55);
+    const d = holes.length ? outer + " " + holes.join(" ") : outer;
+    fill += `<path d="${d}" fill="${color}" fill-rule="nonzero"/>`;
+    for (const hd of holes)
+      hatch += `<path d="${hd}" fill="url(#hole-hatch)"/>`;
+    lines += `<path d="${outer}" fill="none" stroke="${dark}" stroke-width="0.3"/>`;
+    for (const hd of holes)
+      lines += `<path d="${hd}" fill="none" stroke="#222" stroke-width="0.28" stroke-dasharray="0.85 0.55"/>`;
+  });
+  return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">${hatch}${fill}${lines}</svg>`;
+}
+
+function origSvg(r) {
+  return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${r.o}</svg>`;
+}
+
+function cardHtml(r) {
+  const ns = r.s.length, nh = holesOf(r), chi = chiOf(r);
+  const holes = "[" + r.h.join(", ") + "]";
+  let flags = "";
+  if (r.isl) flags += ` &middot; <span class="flag">island &times;${r.isl}</span>`;
+  if (r.dot) flags += ` &middot; <span class="flag">dot &times;${r.dot}</span>`;
+  if (r.d >= 4) flags += ` &middot; <span class="flag">depth ${r.d}</span>`;
+  return `<article class="card"><h2><span class="nm">${r.n}</span>` +
+    `<span class="chi">&chi; = ${chi}</span></h2>` +
+    `<div class="views">` +
+    `<figure><div class="box orig">${origSvg(r)}</div><figcaption>original</figcaption></figure>` +
+    `<figure><div class="box">${mapSvg(r)}</div><figcaption>topology</figcaption></figure>` +
+    `</div><p class="props">${ns} surface${ns === 1 ? "" : "s"} &middot; ` +
+    `holes ${holes} &middot; ${nh} hole${nh === 1 ? "" : "s"} &middot; ` +
+    `${r.nd} nodes${flags}</p></article>`;
+}
+
+function applyFilter() {
+  const fn = FILTERS.find(([k]) => k === state.f)[2];
+  const q = state.q.trim().toLowerCase();
+  shown = DATA.filter(r => fn(r) && (!q || r.n.includes(q)));
+  shown.sort(SORTERS[state.s]);
+  rendered = 0;
+  grid.innerHTML = "";
+  countEl.textContent = shown.length === DATA.length
+    ? `${shown.length.toLocaleString()} icons`
+    : `${shown.length.toLocaleString()} of ${DATA.length.toLocaleString()} icons`;
+  emptyEl.style.display = shown.length ? "none" : "block";
+  renderPage();
+  const h = new URLSearchParams();
+  if (state.f !== "all") h.set("f", state.f);
+  if (state.q) h.set("q", state.q);
+  if (state.s !== "name") h.set("s", state.s);
+  const hs = h.toString();
+  history.replaceState(null, "", hs ? "#" + hs : location.pathname);
+}
+
+function renderPage() {
+  const next = shown.slice(rendered, rendered + PAGE);
+  if (!next.length) return;
+  grid.insertAdjacentHTML("beforeend", next.map(cardHtml).join(""));
+  rendered += next.length;
+}
+
+const observer = new IntersectionObserver(entries => {
+  if (entries[0].isIntersecting) renderPage();
+}, { rootMargin: "600px" });
+observer.observe(document.getElementById("sentinel"));
+
+for (const [key, label] of FILTERS) {
+  const b = document.createElement("button");
+  b.className = "chip" + (key === state.f ? " active" : "");
+  b.innerHTML = `${label} <span class="n">${FILTER_COUNTS[key].toLocaleString()}</span>`;
+  b.onclick = () => {
+    state.f = key;
+    chipsEl.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+    b.classList.add("active");
+    applyFilter();
+  };
+  chipsEl.appendChild(b);
+}
+
+let deb;
+searchEl.addEventListener("input", () => {
+  clearTimeout(deb);
+  deb = setTimeout(() => { state.q = searchEl.value; applyFilter(); }, 150);
+});
+sortEl.addEventListener("change", () => { state.s = sortEl.value; applyFilter(); });
+
+// Summary stats.
+const totSurf = DATA.reduce((a, r) => a + r.s.length, 0);
+const totHoles = DATA.reduce((a, r) => a + holesOf(r), 0);
+const totNodes = DATA.reduce((a, r) => a + r.nd, 0);
+document.getElementById("stats").innerHTML =
+  `<b>${DATA.length.toLocaleString()}</b> icons &middot; ` +
+  `<b>${totSurf.toLocaleString()}</b> surfaces &middot; ` +
+  `<b>${totHoles.toLocaleString()}</b> holes &middot; ` +
+  `<b>${totNodes.toLocaleString()}</b> nodes &middot; 0 decomposition failures`;
+
+// Initial state from URL hash (e.g. #f=donut&q=heart&s=holes).
+const hp = new URLSearchParams(location.hash.slice(1));
+if (hp.get("f") && FILTERS.some(([k]) => k === hp.get("f"))) state.f = hp.get("f");
+if (hp.get("q")) { state.q = hp.get("q"); searchEl.value = state.q; }
+if (hp.get("s") && SORTERS[hp.get("s")]) { state.s = hp.get("s"); sortEl.value = state.s; }
+chipsEl.querySelectorAll(".chip").forEach((c, i) => {
+  c.classList.toggle("active", FILTERS[i][0] === state.f);
+});
+applyFilter();
+</script>
+</body>
+</html>
+

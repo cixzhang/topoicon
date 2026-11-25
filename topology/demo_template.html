@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Topological icon demo — morphing &amp; topology-change transitions</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0;
+         padding: 24px; background: #fafafa; color: #111; }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 6px; }
+  p.lede { color: #444; font-size: 14px; line-height: 1.5; }
+  section { background: #fff; border: 1px solid #ddd; border-radius: 10px;
+            padding: 18px 20px; margin: 18px 0; }
+  section p { font-size: 13px; color: #444; line-height: 1.5; margin: 6px 0; }
+  .stage { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  .canvas { border: 1px solid #eee; border-radius: 8px; background: #fff;
+            flex: 0 0 auto; }
+  .controls { flex: 1 1 260px; min-width: 240px; }
+  .controls label { display: block; font-size: 13px; margin: 10px 0 4px;
+                    color: #333; }
+  select, input[type=range] { width: 100%; box-sizing: border-box; }
+  input[type=range] { accent-color: #111; }
+  button { font: inherit; font-size: 13px; padding: 6px 14px; margin-top: 10px;
+           border: 1px solid #111; background: #111; color: #fff;
+           border-radius: 6px; cursor: pointer; }
+  button:hover { background: #333; }
+  .readout { font-family: ui-monospace, SFMono-Regular, monospace;
+             font-size: 12px; line-height: 1.6; background: #f6f6f6;
+             border-radius: 6px; padding: 10px 12px; margin-top: 12px;
+             white-space: pre-wrap; }
+  .jump { color: #c00; font-weight: 700; }
+  .note { font-size: 12px; color: #666; }
+  .chk { font-size: 13px; margin-top: 10px; display: block; }
+  .chk input { margin-right: 6px; }
+  footer { font-size: 12px; color: #888; margin: 24px 0; line-height: 1.5; }
+  code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Topological icons: morphing &amp; topology-change transitions</h1>
+<p class="lede">An icon is a set of exclusive (disjoint) surfaces; each surface
+is bounded by loops, may have holes, and carries a fixed node count.
+This page demonstrates what that representation can do: <b>morph</b>
+between icons of the same topological signature by interpolating node
+positions, and <b>change topology</b> through the two primitive events
+&mdash; hole death and tear birth &mdash; plus surfaces entering and
+leaving the set. All geometry comes from the real Lucide outlines
+(<code>topology/build_demo_data.py</code>); nothing here is hand-drawn
+except the synthetic tear/merge frames, which are computed with
+skia-pathops booleans.</p>
+
+<!-- ============ 1. MORPH ============ -->
+<section id="sec-morph">
+<h2>1. Morph within a topological signature</h2>
+<p>Two icons with the same signature (surface count + holes per surface)
+interpolate node-for-node. Node counts are chosen per loop from its
+curvature (smallest n with corner-preserving resample error &lt; 0.05u
+on both loops); start points are aligned to the loop's top-center and
+the cyclic shift minimizing total node travel is used. Toggle
+&ldquo;show nodes&rdquo; to see the fixed node set moving.</p>
+<div class="stage">
+  <svg class="canvas" id="morph-svg" width="300" height="300"
+       viewBox="0 0 24 24">
+    <path id="morph-path" fill="#111" fill-rule="nonzero"></path>
+    <g id="morph-nodes" fill="#c00" style="display:none"></g>
+  </svg>
+  <div class="controls">
+    <label for="morph-group">Signature group</label>
+    <select id="morph-group"></select>
+    <label for="morph-pair">Morph pair</label>
+    <select id="morph-pair"></select>
+    <label for="morph-t">Interpolation t: <span id="morph-t-val">0.50</span></label>
+    <input type="range" id="morph-t" min="0" max="1000" value="500">
+    <button id="morph-play">Play</button>
+    <label class="chk"><input type="checkbox" id="morph-show-nodes">
+      Show nodes (fixed node set)</label>
+    <div class="readout" id="morph-readout"></div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 2. HOLE COLLAPSE ============ -->
+<section id="sec-hole">
+<h2>2. Hole death: donut &rarr; disc</h2>
+<p>The hole loop is scaled toward its centroid. The geometry moves
+smoothly all the way to radius 0, where the topology jumps: the hole
+is gone. At scale 0 the hole's 64 nodes still exist in the data, all
+sitting on the centroid &mdash; a degenerate loop carried as dead
+weight until the structure is rewritten without it.</p>
+<div class="stage">
+  <svg class="canvas" id="hole-svg" width="300" height="300"
+       viewBox="0 0 24 24">
+    <path id="hole-path" fill="#111" fill-rule="nonzero"></path>
+  </svg>
+  <div class="controls">
+    <label for="hole-s">Hole scale: <span id="hole-s-val">1.00</span></label>
+    <input type="range" id="hole-s" min="0" max="1000" value="1000">
+    <button id="hole-play">Play</button>
+    <div class="readout" id="hole-readout"></div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 3. TEAR O -> C ============ -->
+<section id="sec-tear-oc">
+<h2>3. Tear birth: O &rarr; C</h2>
+<p>A slit grows from the outer boundary toward the hole (a dagger-shaped
+tear subtracted with a pathops DIFFERENCE each frame). The ring stays a
+donut until the tear tip crosses the hole boundary &mdash; then the hole
+merges with the outside and the ring is a C. The tear is a boolean
+operation, not a node transform: it cannot be interpolated through, only
+scheduled as a keyframe at the measured threshold.</p>
+<div class="stage">
+  <svg class="canvas" id="tear-oc-svg" width="300" height="300"
+       viewBox="0 0 24 24">
+    <path id="tear-oc-path" fill="#111" fill-rule="nonzero"></path>
+  </svg>
+  <div class="controls">
+    <label for="tear-oc-f">Frame: <span id="tear-oc-f-val"></span></label>
+    <input type="range" id="tear-oc-f" min="0" max="9" value="0" step="1">
+    <button id="tear-oc-play">Play</button>
+    <div class="readout" id="tear-oc-readout"></div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 4. TEAR SPLIT ============ -->
+<section id="sec-tear-split">
+<h2>4. Tear birth: one surface splits into two</h2>
+<p>The same growing slit, driven across a solid disc from one side to
+the other. Until the tip reaches the far boundary the disc is one
+surface with a slit; past the threshold it is two surfaces.</p>
+<div class="stage">
+  <svg class="canvas" id="tear-split-svg" width="300" height="300"
+       viewBox="0 0 24 24">
+    <path id="tear-split-path" fill="#111" fill-rule="nonzero"></path>
+  </svg>
+  <div class="controls">
+    <label for="tear-split-f">Frame: <span id="tear-split-f-val"></span></label>
+    <input type="range" id="tear-split-f" min="0" max="9" value="0" step="1">
+    <button id="tear-split-play">Play</button>
+    <div class="readout" id="tear-split-readout"></div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 5. DOT SCALE-IN ============ -->
+<section id="sec-dot">
+<h2>5. Surface appearing: dot scales in from zero</h2>
+<p>A surface entering the icon's set is a scale keyframe on its own
+nodes: the dot of <code>circle-dot</code> grows from its centroid while
+the ring stays fixed. At scale 0 the surface is invisible but still
+present in the structure &mdash; appearing/disappearing needs no
+topology change, only a node transform.</p>
+<div class="stage">
+  <svg class="canvas" id="dot-svg" width="300" height="300"
+       viewBox="0 0 24 24">
+    <path id="dot-path" fill="#111" fill-rule="nonzero"></path>
+  </svg>
+  <div class="controls">
+    <label for="dot-s">Dot scale: <span id="dot-s-val">1.00</span></label>
+    <input type="range" id="dot-s" min="0" max="1000" value="1000">
+    <button id="dot-play">Play</button>
+    <div class="readout" id="dot-readout"></div>
+  </div>
+</div>
+</section>
+
+<!-- ============ 6. DOTS MERGE ============ -->
+<section id="sec-merge">
+<h2>6. Surfaces merging: two dots become one</h2>
+<p>Two dot surfaces move together (parameterized by center distance d).
+At contact (d = 4.0u) the pathops union becomes a single surface &mdash;
+a structural event, not a node transform: past the threshold there is
+one loop where there were two, so node correspondence across the event
+does not exist. (Zoomed view: the dots live in the center band.)</p>
+<div class="stage">
+  <svg class="canvas" id="merge-svg" width="300" height="150"
+       viewBox="4 8 16 8">
+    <path id="merge-path" fill="#111" fill-rule="nonzero"></path>
+  </svg>
+  <div class="controls">
+    <label for="merge-f">Frame: <span id="merge-f-val"></span></label>
+    <input type="range" id="merge-f" min="0" max="10" value="0" step="1">
+    <button id="merge-play">Play</button>
+    <div class="readout" id="merge-readout"></div>
+  </div>
+</div>
+</section>
+
+<footer>
+Data: <code>topology/demo_data.json</code>, built by
+<code>topology/build_demo_data.py</code> from the Phase 1 pipeline
+(<code>src/topology.py</code> + <code>src/convert.py</code> +
+skia-pathops). Frame strips: <code>topology/renders/demo-*.png</code>.
+Write-up: <code>topology/DEMO-section.md</code>.
+</footer>
+</main>
+
+<script>
+const DATA = {{DEMO_DATA_JSON}};
+
+/* ---------- shared helpers ---------- */
+function loopsToD(loops) {
+  return loops.map(pts => {
+    if (!pts.length) return "";
+    let d = "M" + pts[0][0].toFixed(2) + "," + pts[0][1].toFixed(2);
+    for (let i = 1; i < pts.length; i++)
+      d += "L" + pts[i][0].toFixed(2) + "," + pts[i][1].toFixed(2);
+    return d + "Z";
+  }).join(" ");
+}
+function lerpLoop(a, b, t) {
+  return a.map((p, i) => [p[0] + (b[i][0] - p[0]) * t,
+                          p[1] + (b[i][1] - p[1]) * t]);
+}
+function scaleLoop(pts, c, s) {
+  return pts.map(p => [c[0] + (p[0] - c[0]) * s,
+                       c[1] + (p[1] - c[1]) * s]);
+}
+function $(id) { return document.getElementById(id); }
+
+/* Ping-pong player: calls render(phase) with phase in [0,1] eased. */
+function makePlayer(button, render, periodMs) {
+  let raf = null, start = null, dir = 1, phase = 0;
+  function tick(now) {
+    if (start === null) start = now;
+    const dt = (now - start) / periodMs;
+    start = now;
+    phase += dir * dt;
+    if (phase >= 1) { phase = 1; dir = -1; }
+    if (phase <= 0) { phase = 0; dir = 1; }
+    // smooth ease at the turning points
+    const eased = 0.5 - 0.5 * Math.cos(Math.PI * phase);
+    render(eased);
+    raf = requestAnimationFrame(tick);
+  }
+  return {
+    toggle() {
+      if (raf) {
+        cancelAnimationFrame(raf); raf = null; start = null;
+        button.textContent = "Play";
+      } else {
+        button.textContent = "Pause";
+        raf = requestAnimationFrame(tick);
+      }
+    },
+    stop() {
+      if (raf) { cancelAnimationFrame(raf); raf = null; start = null; }
+      button.textContent = "Play";
+    },
+    setPhase(p) { phase = p; }
+  };
+}
+
+/* Frame-step player for precomputed sequences. */
+function makeFramePlayer(button, nFrames, render, stepMs) {
+  let timer = null, idx = 0, dir = 1;
+  return {
+    toggle() {
+      if (timer) {
+        clearInterval(timer); timer = null;
+        button.textContent = "Play";
+      } else {
+        button.textContent = "Pause";
+        timer = setInterval(() => {
+          idx += dir;
+          if (idx >= nFrames - 1) { idx = nFrames - 1; dir = -1; }
+          if (idx <= 0) { idx = 0; dir = 1; }
+          render(idx);
+        }, stepMs);
+      }
+    },
+    stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+      button.textContent = "Play";
+    },
+    setIndex(i) { idx = i; }
+  };
+}
+
+/* ---------- 1. morph ---------- */
+const morphGroups = DATA.morph_groups;
+// Append the naive-alignment control to the donuts group.
+morphGroups[0].pairs = morphGroups[0].pairs.concat([Object.assign(
+  {}, DATA.naive_control, {control: true})]);
+
+let morphPair = null, nodeCircles = [];
+function morphLoops(t) {
+  const loops = [], nodes = [];
+  for (const s of morphPair.surfaces) {
+    const o = lerpLoop(s.outer.a, s.outer.b, t);
+    loops.push(o); nodes.push(...o);
+    for (const h of s.holes) {
+      const hl = lerpLoop(h.a, h.b, t);
+      loops.push(hl); nodes.push(...hl);
+    }
+  }
+  return {loops, nodes};
+}
+function renderMorph(t) {
+  const {loops, nodes} = morphLoops(t);
+  $("morph-path").setAttribute("d", loopsToD(loops));
+  $("morph-t").value = Math.round(t * 1000);
+  $("morph-t-val").textContent = t.toFixed(2);
+  const g = $("morph-nodes");
+  if ($("morph-show-nodes").checked) {
+    g.style.display = "";
+    for (let i = 0; i < nodeCircles.length; i++) {
+      nodeCircles[i].setAttribute("cx", nodes[i][0].toFixed(2));
+      nodeCircles[i].setAttribute("cy", nodes[i][1].toFixed(2));
+    }
+  } else {
+    g.style.display = "none";
+  }
+}
+function selectMorphPair() {
+  const gi = +$("morph-group").value, pi = +$("morph-pair").value;
+  morphPair = morphGroups[gi].pairs[pi];
+  // rebuild node dots
+  const g = $("morph-nodes");
+  g.innerHTML = "";
+  nodeCircles = [];
+  const total = morphPair.surfaces.reduce(
+    (n, s) => n + s.outer.nodes +
+              s.holes.reduce((m, h) => m + h.nodes, 0), 0);
+  for (let i = 0; i < total; i++) {
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("r", "0.16");
+    g.appendChild(c);
+    nodeCircles.push(c);
+  }
+  // readout
+  const lines = [];
+  lines.push(morphPair.a + "  <->  " + morphPair.b +
+             (morphPair.control ? "  [NAIVE CONTROL]" : ""));
+  lines.push("signature: " + morphGroups[gi].signature);
+  morphPair.surfaces.forEach((s, k) => {
+    lines.push("surface " + (k + 1) + " outer: " + s.outer.nodes +
+               " nodes, err " + s.outer.err_a + "/" + s.outer.err_b +
+               "u, corners " + s.outer.corners_a + "/" + s.outer.corners_b +
+               ", shift " + s.outer.shift);
+    s.holes.forEach((h, j) => {
+      lines.push("surface " + (k + 1) + " hole " + (j + 1) + ": " +
+                 h.nodes + " nodes, err " + h.err_a + "/" + h.err_b +
+                 "u, corners " + h.corners_a + "/" + h.corners_b +
+                 ", shift " + h.shift);
+    });
+  });
+  lines.push("mean node travel: " + morphPair.mean_travel + "u");
+  if (morphPair.control)
+    lines.push("NOTE: raw contour starts, no shift search — the " +
+               "morph spins (18.042u travel vs 1.003u aligned).");
+  $("morph-readout").textContent = lines.join("\n");
+  morphPlayer.setPhase(+$("morph-t").value / 1000);
+  renderMorph(+$("morph-t").value / 1000);
+}
+function fillMorphGroups() {
+  const gs = $("morph-group");
+  morphGroups.forEach((g, i) => {
+    const o = document.createElement("option");
+    o.value = i; o.textContent = g.label;
+    gs.appendChild(o);
+  });
+  gs.addEventListener("change", () => {
+    const ps = $("morph-pair");
+    ps.innerHTML = "";
+    morphGroups[+gs.value].pairs.forEach((p, i) => {
+      const o = document.createElement("option");
+      o.value = i;
+      o.textContent = p.a + " ↔ " + p.b + (p.control ? " (naive)" : "");
+      ps.appendChild(o);
+    });
+    selectMorphPair();
+  });
+  gs.dispatchEvent(new Event("change"));
+}
+const morphPlayer = makePlayer($("morph-play"),
+  t => renderMorph(t), 2400);
+$("morph-play").addEventListener("click", () => morphPlayer.toggle());
+$("morph-pair").addEventListener("change", () => {
+  morphPlayer.stop(); selectMorphPair();
+});
+$("morph-t").addEventListener("input", () => {
+  morphPlayer.stop();
+  morphPlayer.setPhase(+$("morph-t").value / 1000);
+  renderMorph(+$("morph-t").value / 1000);
+});
+$("morph-show-nodes").addEventListener("change",
+  () => renderMorph(+$("morph-t").value / 1000));
+fillMorphGroups();
+
+/* ---------- 2. hole collapse ---------- */
+const HC = DATA.transitions.hole_collapse;
+function renderHole(s) {
+  const hole = scaleLoop(HC.hole, HC.hole_centroid, s);
+  $("hole-path").setAttribute("d", loopsToD([HC.outer, hole]));
+  $("hole-s").value = Math.round(s * 1000);
+  $("hole-s-val").textContent = s.toFixed(2);
+  const r = HC.hole_radius * s, area = HC.hole_area * s * s;
+  let txt = "hole radius: " + r.toFixed(2) + "u (max " +
+            HC.hole_radius + "u)\nhole area: " + area.toFixed(1) +
+            "u²\nloops: outer " + HC.nodes + " nodes, hole " +
+            HC.nodes + " nodes\nresample err: outer " + HC.outer_err +
+            "u, hole " + HC.hole_err + "u\n";
+  txt += s === 0
+    ? "TOPOLOGY JUMP: hole gone (1 surface, 0 holes).\nThe 64 hole " +
+      "nodes sit on the centroid as a degenerate loop."
+    : "topology: 1 surface, 1 hole";
+  const ro = $("hole-readout");
+  ro.textContent = txt;
+  ro.classList.toggle("jump", s === 0);
+}
+const holePlayer = makePlayer($("hole-play"), eased => {
+  // eased goes 0..1..0; map to scale 1..0..1
+  renderHole(1 - eased);
+}, 2400);
+$("hole-play").addEventListener("click", () => holePlayer.toggle());
+$("hole-s").addEventListener("input", () => {
+  holePlayer.stop();
+  renderHole(+$("hole-s").value / 1000);
+});
+renderHole(1.0);
+
+/* ---------- 3/4/6. precomputed frame sequences ---------- */
+function setupFrames(key, prefix) {
+  const tr = DATA.transitions[key];
+  const frames = tr.frames;
+  const first = [frames[0].surfaces, frames[0].holes];
+  let thrIdx = frames.findIndex(f =>
+    f.surfaces !== first[0] || f.holes !== first[1]);
+  function render(i) {
+    const f = frames[i];
+    const loops = f.loops.map(l => l.pts);
+    $(prefix + "-path").setAttribute("d", loopsToD(loops));
+    $(prefix + "-f").value = i;
+    $(prefix + "-f-val").textContent =
+      (i + 1) + " / " + frames.length + " — " + f.label;
+    const jumped = thrIdx >= 0 && i >= thrIdx;
+    let txt = tr.param_name + ": " + f.param + "\n" +
+      "topology: " + f.surfaces + " surface" +
+      (f.surfaces !== 1 ? "s" : "") + ", " + f.holes + " hole" +
+      (f.holes !== 1 ? "s" : "") +
+      "\nmax frame resample err: " + f.max_resample_err + "u\n" +
+      tr.threshold_note;
+    if (jumped)
+      txt += "\nTOPOLOGY JUMP: crossed at this frame.";
+    const ro = $(prefix + "-readout");
+    ro.textContent = txt;
+    ro.classList.toggle("jump", jumped);
+  }
+  const player = makeFramePlayer($(prefix + "-play"), frames.length,
+    i => { player.setIndex(i); render(i); }, 350);
+  $(prefix + "-play").addEventListener("click", () => player.toggle());
+  $(prefix + "-f").addEventListener("input", () => {
+    player.stop();
+    const i = +$(prefix + "-f").value;
+    player.setIndex(i);
+    render(i);
+  });
+  render(0);
+  return {render, player};
+}
+setupFrames("tear_oc", "tear-oc");
+setupFrames("tear_split", "tear-split");
+setupFrames("dots_merge", "merge");
+
+/* ---------- 5. dot scale-in ---------- */
+const DS = DATA.transitions.dot_scale_in;
+function renderDot(s) {
+  const dot = scaleLoop(DS.dot, DS.dot_centroid, s);
+  $("dot-path").setAttribute("d",
+    loopsToD([DS.ring_outer, DS.ring_hole, dot]));
+  $("dot-s").value = Math.round(s * 1000);
+  $("dot-s-val").textContent = s.toFixed(2);
+  const r = DS.dot_radius * s;
+  $("dot-readout").textContent =
+    "dot radius: " + r.toFixed(2) + "u (max " + DS.dot_radius + "u)\n" +
+    "dot nodes: " + DS.nodes + ", resample err " + DS.dot_err + "u\n" +
+    "surfaces in structure: 2 (ring + dot)" +
+    (s === 0 ? "\nAt scale 0 the dot is invisible but present." : "");
+}
+const dotPlayer = makePlayer($("dot-play"), eased => {
+  renderDot(eased);
+}, 2000);
+$("dot-play").addEventListener("click", () => dotPlayer.toggle());
+$("dot-s").addEventListener("input", () => {
+  dotPlayer.stop();
+  renderDot(+$("dot-s").value / 1000);
+});
+renderDot(1.0);
+</script>
+</body>
+</html>

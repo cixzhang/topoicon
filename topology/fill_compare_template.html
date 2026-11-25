@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lucide fill rules — generated vs master</title>
+<style>
+  :root { --ink: #111; --muted: #666; --line: #ddd; --bg: #fafafa;
+          --match: #1a7f37; --close: #9a6700; --delta: #cf222e; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0;
+         padding: 0 24px 48px; background: var(--bg); color: var(--ink); }
+  header.page { max-width: 1240px; margin: 0 auto; padding: 24px 0 12px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lede { color: var(--muted); font-size: 14px; line-height: 1.5;
+           margin: 0 0 6px; max-width: 860px; }
+  p.stats { font-size: 13px; color: var(--muted); margin: 0; }
+  p.stats b { color: var(--ink); }
+  .controls { position: sticky; top: 0; z-index: 10; background: var(--bg);
+              padding: 10px 0; border-bottom: 1px solid var(--line);
+              max-width: 1240px; margin: 0 auto; }
+  .controls .row { display: flex; flex-wrap: wrap; gap: 8px;
+                   align-items: center; }
+  #search { flex: 1 1 220px; font-size: 14px; padding: 8px 10px;
+            border: 1px solid #bbb; border-radius: 6px; background: #fff; }
+  select { font-size: 13px; padding: 7px 6px; border: 1px solid #bbb;
+           border-radius: 6px; background: #fff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { font-size: 12.5px; padding: 5px 10px; border: 1px solid #bbb;
+          border-radius: 999px; background: #fff; cursor: pointer; }
+  .chip.active { background: #111; color: #fff; border-color: #111; }
+  .chip .n { color: #888; font-variant-numeric: tabular-nums; }
+  .chip.active .n { color: #bbb; }
+  .chiprow-label { font-size: 12px; color: var(--muted); margin: 10px 0 -4px; }
+  #count { font-size: 13px; color: var(--muted); margin-left: auto;
+           white-space: nowrap; }
+  .legend { font-size: 12.5px; color: var(--muted); margin-top: 8px;
+            display: flex; flex-wrap: wrap; gap: 4px 18px; }
+  .legend .sw { display: inline-block; width: 11px; height: 11px;
+                border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+  main { max-width: 1240px; margin: 0 auto; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(390px, 1fr));
+          gap: 12px; margin-top: 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px;
+          padding: 10px 12px 9px; overflow: hidden; }
+  .card h2 { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+             font-size: 13px; font-weight: 600; margin: 0 0 8px;
+             display: flex; justify-content: space-between; gap: 8px;
+             align-items: baseline; }
+  .card h2 .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { font-family: system-ui, sans-serif; font-size: 11px; font-weight: 700;
+           padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+           color: #fff; }
+  .badge.match { background: var(--match); }
+  .badge.close { background: var(--close); }
+  .badge.delta { background: var(--delta); }
+  .views { display: flex; gap: 8px; justify-content: center; }
+  .views figure { margin: 0; text-align: center; }
+  .views .box { width: 84px; height: 84px; border: 1px solid #eee;
+                border-radius: 6px; background: #fff; }
+  .views svg { width: 84px; height: 84px; display: block; }
+  .views figcaption { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .props { font-size: 12px; color: #333; margin: 8px 0 0; line-height: 1.45;
+           font-variant-numeric: tabular-nums; }
+  .props .cause { color: #7a5c00; }
+  .props .struct-ok { color: var(--match); }
+  .props .struct-no { color: var(--delta); }
+  #sentinel { height: 40px; }
+  #empty { display: none; text-align: center; color: var(--muted);
+           padding: 60px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Lucide fill rules &mdash; generated vs master</h1>
+  <p class="lede">Each card shows the <b>original outline</b> (stroke, as
+  drawn), then the filled icon <b>generated</b> from it by the four fill
+  rules (islands&rarr;holes, bridge cut, hole loss, per-hole fill),
+  beside its <b>master</b> (the real lucide-extended filled icon), with
+  the <b>diff</b> panel marking the differing regions in red.
+  Verdicts: <b>match</b> (XOR &lt; 2u&sup2;), <b>close</b> (XOR &lt; 10 and
+  same structure &mdash; the rules worked, the delta is redraw noise),
+  <b>delta</b> (everything else). Cause categories come from adjudicating
+  each mismatch against the Phase&nbsp;1 master outcomes.</p>
+  <p class="stats" id="stats"></p>
+</header>
+
+<div class="controls">
+  <div class="row">
+    <input id="search" type="search" placeholder="Search icon name&hellip;" autocomplete="off">
+    <label style="font-size:13px;color:#666">Sort
+      <select id="sort">
+        <option value="xor-desc">Largest diff first</option>
+        <option value="xor-asc">Smallest diff first</option>
+        <option value="name">Name A&ndash;Z</option>
+      </select>
+    </label>
+    <span id="count"></span>
+  </div>
+  <div class="chiprow-label">Verdict</div>
+  <div class="chips" id="verdict-chips"></div>
+  <div class="chiprow-label">Delta cause</div>
+  <div class="chips" id="cause-chips"></div>
+  <div class="legend">
+    <span><span class="sw" style="background:#111"></span>ink</span>
+    <span><span class="sw" style="background:#ddd"></span>master (diff panel)</span>
+    <span><span class="sw" style="background:#d00"></span>diff (XOR area)</span>
+    <span>signatures are surfaces/holes, e.g. 2s/1h</span>
+  </div>
+</div>
+
+<main>
+  <div id="grid"></div>
+  <div id="empty">No icons match.</div>
+  <div id="sentinel"></div>
+</main>
+
+<script type="application/json" id="fill-data">__DATA__</script>
+<script>
+const DATA = JSON.parse(document.getElementById('fill-data').textContent);
+const PAGE = 48;
+
+// Verdicts (viewer-level, from XOR + structure):
+//   match: the JSON MATCH category (XOR < 2 before rounding).
+//   close: XOR < 10 and same structure.  delta: rest.
+function verdict(r) {
+  if (r.c === "MATCH") return "match";
+  if (r.x < 10 && r.sm) return "close";
+  return "delta";
+}
+const CAUSE_LABELS = {
+  MATCH: "Match",
+  REDRAW_OTHER: "Redraw noise / seam",
+  RULE_GAP_P3KEPT: "Rule gap: kept hole",
+  AMBIGUOUS_2HOLE: "Ambiguous 2-hole",
+  AMBIGUOUS_MULTI: "Ambiguous multi-hole",
+  REDRAW: "Redraw: added / restructured",
+};
+const VERDICTS = [
+  ["all", "All", () => true],
+  ["match", "Match", r => verdict(r) === "match"],
+  ["close", "Close", r => verdict(r) === "close"],
+  ["delta", "Delta", r => verdict(r) === "delta"],
+];
+const CAUSES = [
+  ["all", "All causes", () => true],
+  ["AMBIGUOUS_2HOLE", "Ambiguous 2-hole", r => r.c === "AMBIGUOUS_2HOLE"],
+  ["AMBIGUOUS_MULTI", "Ambiguous multi-hole", r => r.c === "AMBIGUOUS_MULTI"],
+  ["RULE_GAP_P3KEPT", "Rule gap: kept hole", r => r.c === "RULE_GAP_P3KEPT"],
+  ["REDRAW", "Redraw: added / restructured", r => r.c === "REDRAW"],
+  ["REDRAW_OTHER", "Redraw noise / seam", r => r.c === "REDRAW_OTHER"],
+];
+const SORTERS = {
+  "xor-desc": (a, b) => b.x - a.x || (a.n < b.n ? -1 : 1),
+  "xor-asc": (a, b) => a.x - b.x || (a.n < b.n ? -1 : 1),
+  "name": (a, b) => a.n < b.n ? -1 : 1,
+};
+
+const state = { q: "", v: "all", c: "all", s: "xor-desc" };
+let shown = [];
+let rendered = 0;
+
+const grid = document.getElementById("grid");
+const countEl = document.getElementById("count");
+const emptyEl = document.getElementById("empty");
+const searchEl = document.getElementById("search");
+const sortEl = document.getElementById("sort");
+const verdictEl = document.getElementById("verdict-chips");
+const causeEl = document.getElementById("cause-chips");
+
+function svgOf(d) {
+  return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">` +
+    `<path d="${d}" fill="#111" fill-rule="nonzero"/></svg>`;
+}
+function outlineSvg(r) {
+  // The original outline, stroke-drawn exactly as in lucide-static
+  // (fill none, stroke #111, width 2, round caps/joins).
+  return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" ` +
+    `fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" ` +
+    `stroke-linejoin="round">${r.o}</svg>`;
+}
+function diffSvg(r) {
+  return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">` +
+    `<path d="${r.m}" fill="#dddddd" fill-rule="nonzero"/>` +
+    `<path d="${r.xp}" fill="#d00" fill-rule="nonzero" fill-opacity="0.85"/></svg>`;
+}
+function sig(s, h) { return `${s}s/${h}h`; }
+
+function cardHtml(r) {
+  const v = verdict(r);
+  const struct = r.sm
+    ? `<span class="struct-ok">same structure</span>`
+    : `<span class="struct-no">structure differs</span>`;
+  const detail = r.d ? `<br><span class="cause">${r.d}</span>` : "";
+  return `<article class="card"><h2><span class="nm">${r.n}</span>` +
+    `<span class="badge ${v}">${v}</span></h2>` +
+    `<div class="views">` +
+    `<figure><div class="box">${outlineSvg(r)}</div><figcaption>outline</figcaption></figure>` +
+    `<figure><div class="box">${svgOf(r.g)}</div><figcaption>generated ${sig(r.gs, r.gh)}</figcaption></figure>` +
+    `<figure><div class="box">${svgOf(r.m)}</div><figcaption>master ${sig(r.ms, r.mh)}</figcaption></figure>` +
+    `<figure><div class="box">${diffSvg(r)}</div><figcaption>diff (red)</figcaption></figure>` +
+    `</div><p class="props">XOR <b>${r.x.toFixed(2)}u&sup2;</b> &middot; ${struct}` +
+    ` &middot; ${CAUSE_LABELS[r.c] || r.c}${detail}</p></article>`;
+}
+
+function applyFilter() {
+  const vf = VERDICTS.find(([k]) => k === state.v)[2];
+  const cf = CAUSES.find(([k]) => k === state.c)[2];
+  const q = state.q.trim().toLowerCase();
+  shown = DATA.filter(r => vf(r) && cf(r) && (!q || r.n.includes(q)));
+  shown.sort(SORTERS[state.s]);
+  rendered = 0;
+  grid.innerHTML = "";
+  countEl.textContent = shown.length === DATA.length
+    ? `${shown.length.toLocaleString()} icons`
+    : `${shown.length.toLocaleString()} of ${DATA.length.toLocaleString()} icons`;
+  emptyEl.style.display = shown.length ? "none" : "block";
+  renderPage();
+  const h = new URLSearchParams();
+  if (state.v !== "all") h.set("v", state.v);
+  if (state.c !== "all") h.set("c", state.c);
+  if (state.q) h.set("q", state.q);
+  if (state.s !== "xor-desc") h.set("s", state.s);
+  const hs = h.toString();
+  history.replaceState(null, "", hs ? "#" + hs : location.pathname);
+}
+
+function renderPage() {
+  const next = shown.slice(rendered, rendered + PAGE);
+  if (!next.length) return;
+  grid.insertAdjacentHTML("beforeend", next.map(cardHtml).join(""));
+  rendered += next.length;
+}
+
+const observer = new IntersectionObserver(entries => {
+  if (entries[0].isIntersecting) renderPage();
+}, { rootMargin: "600px" });
+observer.observe(document.getElementById("sentinel"));
+
+function buildChips(el, list, key) {
+  for (const [k, label, fn] of list) {
+    const n = DATA.filter(fn).length;
+    const b = document.createElement("button");
+    b.className = "chip" + (k === state[key] ? " active" : "");
+    b.innerHTML = `${label} <span class="n">${n.toLocaleString()}</span>`;
+    b.onclick = () => {
+      state[key] = k;
+      el.querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+      b.classList.add("active");
+      applyFilter();
+    };
+    el.appendChild(b);
+  }
+}
+buildChips(verdictEl, VERDICTS, "v");
+buildChips(causeEl, CAUSES, "c");
+
+let deb;
+searchEl.addEventListener("input", () => {
+  clearTimeout(deb);
+  deb = setTimeout(() => { state.q = searchEl.value; applyFilter(); }, 150);
+});
+sortEl.addEventListener("change", () => { state.s = sortEl.value; applyFilter(); });
+
+// Summary stats.
+const nMatch = DATA.filter(r => verdict(r) === "match").length;
+const nClose = DATA.filter(r => verdict(r) === "close").length;
+const nStruct = DATA.filter(r => r.sm).length;
+const xs = DATA.map(r => r.x).sort((a, b) => a - b);
+const median = xs[Math.floor(xs.length / 2)];
+document.getElementById("stats").innerHTML =
+  `<b>${DATA.length.toLocaleString()}</b> icons &middot; ` +
+  `<b>${nMatch.toLocaleString()}</b> match (XOR &lt; 2) &middot; ` +
+  `<b>${nClose.toLocaleString()}</b> close (XOR &lt; 10, same structure) &middot; ` +
+  `<b>${nStruct.toLocaleString()}</b> same structure (${Math.round(100 * nStruct / DATA.length)}%) &middot; ` +
+  `median XOR <b>${median.toFixed(2)}u&sup2;</b>`;
+
+// Initial state from URL hash (e.g. #v=delta&c=AMBIGUOUS_2HOLE&q=lock).
+const hp = new URLSearchParams(location.hash.slice(1));
+if (hp.get("v") && VERDICTS.some(([k]) => k === hp.get("v"))) state.v = hp.get("v");
+if (hp.get("c") && CAUSES.some(([k]) => k === hp.get("c"))) state.c = hp.get("c");
+if (hp.get("q")) { state.q = hp.get("q"); searchEl.value = state.q; }
+if (hp.get("s") && SORTERS[hp.get("s")]) { state.s = hp.get("s"); sortEl.value = state.s; }
+verdictEl.querySelectorAll(".chip").forEach((c, i) => {
+  c.classList.toggle("active", VERDICTS[i][0] === state.v);
+});
+causeEl.querySelectorAll(".chip").forEach((c, i) => {
+  c.classList.toggle("active", CAUSES[i][0] === state.c);
+});
+applyFilter();
+</script>
+</body>
+</html>
