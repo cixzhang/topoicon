@@ -1,0 +1,18 @@
+{
+ "comment": "Guardrails per slice. scoreboard.slice (CI, Lucide, stroke-authored): per-icon SVG modules are smaller; the ceiling stops a rule PR from widening the gap. Product slices (run locally on private sets) use max_bytes_ratio < 1: topoicon must stay smaller than how the product ships icons today.",
+ "scoreboard.slice": {
+  "max_bytes_ratio": 5.5,
+  "max_render_ms_per_icon": 1.0,
+  "max_masters_per_glyph": 2.0
+ },
+ "product-2-weights": {
+  "max_bytes_ratio": 0.9,
+  "max_render_ms_per_icon": 1.0,
+  "max_masters_per_glyph": 2.0
+ },
+ "product-5-weights": {
+  "max_bytes_ratio": 0.5,
+  "max_render_ms_per_icon": 1.0,
+  "max_masters_per_glyph": 2.0
+ }
+}

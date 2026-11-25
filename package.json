@@ -11,6 +11,7 @@
     "lucide-static": "^1.77.0"
   },
   "scripts": {
-    "test": "node --test 'test/*.test.js'"
+    "test": "node --test 'test/**/*.test.js'",
+    "rules:report": "node scripts/rules-report.js"
   }
 }

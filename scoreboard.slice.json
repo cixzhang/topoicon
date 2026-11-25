@@ -1,0 +1,8 @@
+{
+  "comment": "Default CI slice: 50 Lucide icons that ship outline and filled, at 3 sizes. Lucide has one weight; a product slice with weights uses a baseline directory with one file per weight.",
+  "icons": [],
+  "styles": ["Outline", "Filled"],
+  "weights": [400],
+  "weight_offsets_u": [0, 0.25],
+  "sizes": [16, 20, 24]
+}
