@@ -208,6 +208,27 @@ regression ceiling instead, because stroke-authored SVG modules are
 already very small. Private product slices run locally with
 `--baseline-dir` and `--slice`.
 
+## Where each transform runs
+
+A transform runs at render time only if it is cheap on a mid-range phone
+and must react to theme tokens without shipping every combination.
+Everything else is generated when authoring and ships as files.
+`render-cost.budget.json` assigns each transform a stage, and
+`node scripts/render-cost.js` measures it in Chrome at 4× CPU throttle.
+A transform marked `runtime` must stay at or below 0.1 ms p95 per icon,
+and one marked `animation` at or below 0.5 ms p95 per frame; the script
+fails when either is broken.
+
+| Transform | p95 per icon, desktop | p95 at 4× throttle | Stage |
+|---|---|---|---|
+| Emit an exact or pre-built path (GR1) | 0.01 ms | 0.01 ms | runtime |
+| Colour (`currentColor`, CSS) | free | free | runtime |
+| Render from topology (no change) | 0.06 ms | 0.26 ms | build |
+| Weight (GR4/GR5) | 1.46 ms | 6.06 ms | build |
+| Small size (GR9) | 1.74 ms | 7.25 ms | build |
+| One morph frame (GR11) | 0.06 ms | 0.27 ms | animation |
+| Prepare a morph pair | 25.7 ms | 104 ms | build |
+
 ## Tests and observation
 
 - `test/rules/<rule>.test.js` holds each rule's fixture assertions. Test
@@ -219,4 +240,4 @@ already very small. Private product slices run locally with
   and fixture glyph, the input and output side by side, the rule's
   metrics, its flags, and the scoreboard. `--model <v3.bin>` runs it on a
   private set encoded with `encode_v3.py --svg-dir`.
-- CI uploads the report and the scoreboard for every pull request.
+- CI uploads the report, the scoreboard and the render cost for every pull request.
