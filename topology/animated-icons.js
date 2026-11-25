@@ -496,7 +496,7 @@
       var track = '<path d="' + geo.progress.d + '" fill="' + ink + '" fill-opacity=".18" fill-rule="evenodd"/>';
       tile('progress', 'Progress value',
         svg('tai-anim', track + '<g class="tai-fill">' + inkPath(geo.progress.d) + '</g>'),
-        svg('', track + '<g style="-webkit-mask:conic-gradient(#000 calc(var(--tai-value,.65)*1turn),#0000 0);mask:conic-gradient(#000 calc(var(--tai-value,.65)*1turn),#0000 0)">' + inkPath(geo.progress.d) + '</g>'), null);
+        svg('', track + '<g style="-webkit-mask:conic-gradient(#000 calc(.65*1turn),#0000 0);mask:conic-gradient(#000 calc(.65*1turn),#0000 0)">' + inkPath(geo.progress.d) + '</g>'), null);
     }
     return { html: tiles.join(''), css: css.join('\n') };
   }
