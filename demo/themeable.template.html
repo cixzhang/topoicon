@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>topoicon: a themeable icon set</title>
+<style>
+
+:root{--ink:#1c1e21;--bg:#fff;--muted:#606770;--line:#dadde1;--accent:#0064e0}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{padding:14px 20px;border-bottom:1px solid var(--line)} h1{font-size:18px;margin:0}
+.sub{color:var(--muted);font-size:13px}
+.wrap{display:grid;grid-template-columns:300px 1fr;gap:0}
+aside{padding:14px 18px;border-right:1px solid var(--line);position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto}
+label{display:block;font-weight:600;margin:12px 0 2px} label span{font-weight:400;color:var(--muted)}
+input[type=range]{width:100%} .presets button{margin:0 6px 6px 0;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+.presets button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+.seg button{padding:4px 10px;border:1px solid var(--line);background:#fff;cursor:pointer} .seg button.on{background:var(--ink);color:#fff}
+main{padding:14px 20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px 14px;font-family:Opt}
+.cell{display:flex;align-items:center;gap:.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.cell svg{flex:none} .cell .x{width:6px;height:6px;border-radius:3px;background:#0a7c3e;flex:none}
+.board{margin-top:16px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px}
+.board table{border-collapse:collapse} .board td,.board th{padding:3px 10px 3px 0;text-align:left}
+pre{background:#f5f6f7;padding:8px 10px;border-radius:6px;font-size:12px;overflow:auto}
+.legend{font-size:12px;color:var(--muted)}
+.mag{display:flex;gap:18px;align-items:flex-end;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+.mag figure{margin:0;text-align:center}
+</style></head><body>
+<header><h1>A themeable icon set</h1>
+<div class="sub">Lucide icons from one outline and one filled master each. Weight follows the text font, roundness has a master-anchored sharp end and a generated round end, fill morphs, colour roles come from CSS, and presets switch the whole set. Build with <code>node scripts/build-themeable-demo.js</code>.</div></header>
+<div class="wrap"><aside>
+<div class="presets" id="presets"></div>
+<label>Weight <span id="wv"></span></label><input id="weight" type="range" min="300" max="700" step="10">
+<label>Roundness <span id="rv"></span></label><div class="legend">0 sharp (master-anchored) · 0.5 as drawn · 1 round (generated). Orange dot: needs an authored sharp master.</div><input id="round" type="range" min="0" max="1" step="0.05">
+<label>Style</label><div class="seg"><button data-fill="0">Outline</button><button data-fill="1">Filled</button></div>
+<label>Size <span id="sv"></span></label><input id="size" type="range" min="12" max="48" step="1">
+<label>Colour</label><input id="ink" type="color"> <label style="display:inline;font-weight:400"><input id="duo" type="checkbox"> duotone</label> <input id="wash" type="color" title="secondary colour">
+<div class="board" id="board"></div>
+<label>Callsite</label><pre id="code"></pre>
+<div class="legend">Weight follows the font: stroke = 0.95 × font stem(weight) × text size × size curve (heavier below 20px). Roundness: the sharp end is anchored on a sharp master (here a stand-in that squares corner arcs; round parts wait for a designer's master); the round end is generated. Dots stay as drawn. Fill switches with a morph.</div>
+</aside><main><div class="mag" id="mag" style="flex-wrap:wrap"></div>
+<h2 style="font-size:15px;margin:14px 0 6px">Icons</h2><div class="grid" id="grid"></div></main></div>
+<script>/*DECODER*/</script>
+<script>/*RENDERER*/</script>
+<script>/*ANIMATOR*/</script>
+
+<script>
+const STEM = __STEMS__, EXACT = {}, SCORE = __SCORE__;
+// Duotone roles: surfaces of the 500 outline master tagged "secondary"
+// (a badge, a check, a fill level, rain). Other variants and morph frames
+// inherit the role by position (a surface whose centre lies in a tagged
+// surface's box).
+const SECONDARY = {'circle-dot': [1], 'bell-dot': [1], 'user-plus': [2], 'cloud-rain': [1, 2, 3], 'battery-medium': [1, 2], 'map-pin': [1], 'message-circle-plus': [1], 'calendar-plus': [1], 'folder-check': [1], 'mail-check': [1], 'shield-check': [1], 'lock-keyhole': [1]};
+const bytes = Uint8Array.from(atob('__MODEL__'), c => c.charCodeAt(0));
+const t0 = performance.now();
+const MODEL = TopoV3.decodeModel(TopoV3.parse(bytes));
+const decodeMs = performance.now() - t0;
+const NAMES = __NAMES__.filter(n => MODEL.icons[n]);
+const R = TopoRenderer, AN = TopoAnimator;
+const PRESETS = {
+  'Default': {weight: 500, round: 0.5, fill: 0, size: 24, ink: '#1c1e21', duo: false, wash: '#0064e0'},
+  'Rounded friendly': {weight: 400, round: 1, fill: 1, size: 28, ink: '#7b3fe4', duo: true, wash: '#f7b928'},
+  'Sharp dense': {weight: 600, round: 0, fill: 0, size: 20, ink: '#0b3d91', duo: true, wash: '#e41e3f'},
+};
+let S = Object.assign({duo: false, wash: '#0064e0'}, PRESETS['Default']);
+let fillT = 0;           // 0 outline .. 1 filled (animated)
+const times = [];
+
+function f(size) { return size <= 16 ? 1.19 : size <= 22 ? 1.19 - (size - 16) * 0.19 / 6 : size <= 30 ? 1 - (size - 22) * 0.125 / 8 : 0.875; }
+function strokePx(w, size) { const T = size / 1.25; const lo = Math.floor(w / 100) * 100, hi = Math.min(800, lo + 100);
+  const stem = STEM[lo] + (STEM[hi] - STEM[lo]) * (w - lo) / 100; return 0.95 * stem * T * f(size); }
+function deltaFor(w, size) { return (strokePx(w, size) * 24 / size - 2.0) / 2; }
+
+function loopsOfD(d) {
+  const out = [];
+  for (const sub of d.split(/[Zz]/)) { const s = sub.trim(); if (!s) continue;
+    const num = t => (t.match(/-?(?:\d+\.?\d*|\.\d+)/g) || []).map(Number);
+    let pts;
+    if (s.includes('l')) { const [m, l] = s.slice(1).split('l'); const [x0, y0] = num(m); pts = [[x0, y0]]; const r = num(l);
+      for (let i = 0; i + 1 < r.length; i += 2) { const p = pts[pts.length - 1]; pts.push([p[0] + r[i], p[1] + r[i + 1]]); } }
+    else { const v = num(s); pts = []; for (let i = 0; i + 1 < v.length; i += 2) pts.push([v[i], v[i + 1]]); }
+    if (pts.length >= 3) out.push(pts); }
+  return out;
+}
+// Per-part rounding: fillet each corner sharper than ~25 degrees with radius r
+// (clamped to 45% of the shorter adjacent edge). Dots are left as drawn.
+function roundLoop(pts, r) {
+  if (r <= 0) return pts; const n = pts.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n];
+    const v1 = [a[0] - b[0], a[1] - b[1]], v2 = [c[0] - b[0], c[1] - b[1]];
+    const l1 = Math.hypot(...v1), l2 = Math.hypot(...v2);
+    if (l1 < 1e-6 || l2 < 1e-6) { out.push(b); continue; }
+    const cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2), turn = Math.PI - Math.acos(Math.max(-1, Math.min(1, cos)));
+    if (turn < 0.45) { out.push(b); continue; }
+    const half = Math.acos(Math.max(-1, Math.min(1, cos))) / 2;
+    let cut = Math.min(r / Math.tan(half), 0.45 * Math.min(l1, l2));
+    const p1 = [b[0] + v1[0] / l1 * cut, b[1] + v1[1] / l1 * cut], p2 = [b[0] + v2[0] / l2 * cut, b[1] + v2[1] / l2 * cut];
+    for (let k = 0; k <= 4; k++) { const t = k / 4, u = 1 - t;        // quadratic through the corner
+      out.push([u * u * p1[0] + 2 * u * t * b[0] + t * t * p2[0], u * u * p1[1] + 2 * u * t * b[1] + t * t * p2[1]]); }
+  }
+  return out;
+}
+// Curve character (the sharp half of the axis). Each part (an outer loop
+// and the holes inside it) is mapped radially about its centre by an
+// axis-aligned superellipse factor F(θ) = (|cos θ|^n + |sin θ|^n)^(-1/n),
+// n = 2 (circle, no change) … 2 + 6k (squircle). The map is weighted by
+// how curved the outer loop is in that direction, so straight edges and
+// corners stay put and a stroke's inner and outer edges move together
+// (its thickness is kept).
+function loopArea2(l) { let a = 0; for (let i = 0; i < l.length; i++) { const p = l[i], q = l[(i + 1) % l.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
+function bbox(l) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of l) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, y0, x1, y1]; }
+function inside(pt, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j];
+  if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+function groupParts(loops) {
+  const info = loops.map(l => ({l, area: Math.abs(loopArea2(l)), box: bbox(l)}));
+  const parent = info.map((a, i) => { let best = -1;
+    info.forEach((b, j) => { if (j !== i && b.area > a.area && inside(a.l[0], b.l) && (best < 0 || b.area < info[best].area)) best = j; }); return best; });
+  // depth parity: even = outer loop of a part, odd = hole of its parent
+  const depth = i => { let d = 0, k = parent[i]; while (k >= 0) { d++; k = parent[k]; } return d; };
+  const parts = [];
+  info.forEach((a, i) => { if (depth(i) % 2 === 0) parts.push({outer: i, loops: [i]}); });
+  info.forEach((a, i) => { if (depth(i) % 2 === 1) { const p = parts.find(q => q.outer === parent[i]); if (p) p.loops.push(i); } });
+  return {info, parts};
+}
+// Local mode, for parts with straight edges (rounded rectangles, folders):
+// each curved run between straight edges is pulled toward the point where
+// its end tangents meet, so corner arcs tighten toward a square corner.
+function curvW(L) { const m = L.length; return L.map((b, i) => { const a = L[(i - 1 + m) % m], d = L[(i + 1) % m];
+  const t1 = Math.atan2(b[1] - a[1], b[0] - a[0]), t2 = Math.atan2(d[1] - b[1], d[0] - b[0]);
+  let turn = Math.abs(t2 - t1); if (turn > Math.PI) turn = 2 * Math.PI - turn;
+  const len = (Math.hypot(b[0] - a[0], b[1] - a[1]) + Math.hypot(d[0] - b[0], d[1] - b[1])) / 2;
+  return turn > 0.6 ? -1 : Math.max(0, Math.min(1, (turn / Math.max(len, 1e-3) - 0.03) / 0.15)); }); }
+function sharpenCorners(L, k) {
+  const m = L.length, w = curvW(L), out = L.map(p => p.slice());
+  let start = w.findIndex(x => x < 0.3); if (start < 0) return out;
+  let run = [];
+  const flush = () => {
+    if (run.length >= 3) {
+      const A = L[run[0]], B = L[run[run.length - 1]], a0 = L[(run[0] - 1 + m) % m], b1 = L[(run[run.length - 1] + 1) % m];
+      const ta = [A[0] - a0[0], A[1] - a0[1]], tb = [b1[0] - B[0], b1[1] - B[1]], den = ta[0] * tb[1] - ta[1] * tb[0];
+      // Only square a rounded corner (about a right angle); larger arcs
+      // (cloud lobes, caps) need an authored sharp master.
+      const turnTotal = Math.abs(Math.atan2(den, ta[0] * tb[0] + ta[1] * tb[1]));
+      if (turnTotal < 1.2 || turnTotal > 1.95) { if (turnTotal > 1.95) out.needsMaster = true; run = []; return; }
+      if (Math.abs(den) > 1e-6) {
+        const u = ((B[0] - A[0]) * tb[1] - (B[1] - A[1]) * tb[0]) / den, C = [A[0] + ta[0] * u, A[1] + ta[1] * u];
+        if (u > 0 && Math.hypot(C[0] - A[0], C[1] - A[1]) < 1.5 * Math.hypot(B[0] - A[0], B[1] - A[1])) {
+          const n = run.length - 1;
+          run.forEach((idx, j) => { const s = Math.sin(Math.PI * j / n);
+            out[idx] = [L[idx][0] + k * s * (C[0] - L[idx][0]), L[idx][1] + k * s * (C[1] - L[idx][1])]; });
+        }
+      }
+    }
+    run = [];
+  };
+  for (let s = 0; s < m; s++) { const i = (start + s) % m; if (w[i] >= 0.3) run.push(i); else flush(); }
+  flush();
+  return out;
+}
+function sharpenParts(loops, k) {
+  if (k <= 0) return loops;
+  const {info, parts} = groupParts(loops), out = loops.map(l => l.map(p => p.slice()));
+  const n = 2 + 6 * k, BINS = 72;
+  for (const part of parts) {
+    const o = info[part.outer]; if (isDotLoop(o.l)) continue;
+    // Parts with straight edges sharpen their corner arcs locally; smooth
+    // closed shapes (circles, balloons) become squircles.
+    const wo = curvW(o.l); let straight = 0, perim = 0;
+    o.l.forEach((p, i) => { const q = o.l[(i + 1) % o.l.length], d = Math.hypot(q[0] - p[0], q[1] - p[1]); perim += d; if (wo[i] >= 0 && wo[i] < 0.05) straight += d; });
+    if (straight / perim > 0.25) { for (const li of part.loops) { out[li] = sharpenCorners(loops[li], k); if (out[li].needsMaster) out.needsMaster = true; } continue; }
+    // Smooth closed parts (circles, balloons): no synthesis. A designer's
+    // sharp master would be the anchor here; until one exists the part
+    // stays as drawn and the glyph is flagged.
+    out.needsMaster = true; continue;
+    const L = o.l, m = L.length;
+    // curvature weight per outer point
+    const wPt = L.map((b, i) => { const a = L[(i - 1 + m) % m], d = L[(i + 1) % m];
+      const t1 = Math.atan2(b[1] - a[1], b[0] - a[0]), t2 = Math.atan2(d[1] - b[1], d[0] - b[0]);
+      let turn = Math.abs(t2 - t1); if (turn > Math.PI) turn = 2 * Math.PI - turn;
+      const len = (Math.hypot(b[0] - a[0], b[1] - a[1]) + Math.hypot(d[0] - b[0], d[1] - b[1])) / 2;
+      return turn > 0.6 ? 0 : Math.max(0, Math.min(1, (turn / Math.max(len, 1e-3) - 0.03) / 0.15)); });
+    // centre: the box of the curved stretch (a balloon's tail does not move it)
+    const cur = L.filter((_, i) => wPt[i] > 0.5), cb = cur.length >= 8 ? bbox(cur) : o.box;
+    const c = [(cb[0] + cb[2]) / 2, (cb[1] + cb[3]) / 2];
+    const sum = new Float64Array(BINS), cnt = new Float64Array(BINS);
+    for (let i = 0; i < m; i++) {
+      const b = L[i], w = wPt[i];
+      const bin = Math.floor(((Math.atan2(b[1] - c[1], b[0] - c[0]) + Math.PI) / (2 * Math.PI)) * BINS) % BINS;
+      sum[bin] += w; cnt[bin]++;
+    }
+    const W = new Float64Array(BINS);
+    for (let b = 0; b < BINS; b++) { let s = 0, q = 0; for (let d = -5; d <= 5; d++) { const k2 = (b + d + BINS) % BINS; if (cnt[k2]) { s += sum[k2] / cnt[k2]; q++; } } W[b] = q ? s / q : 0; }
+    for (const li of part.loops) {
+      out[li] = loops[li].map(p => { const u = [p[0] - c[0], p[1] - c[1]], th = Math.atan2(u[1], u[0]);
+        const F = Math.pow(Math.pow(Math.abs(Math.cos(th)), n) + Math.pow(Math.abs(Math.sin(th)), n), -1 / n);
+        const w = W[Math.floor(((th + Math.PI) / (2 * Math.PI)) * BINS) % BINS], g = 1 + w * (F - 1);
+        return [c[0] + u[0] * g, c[1] + u[1] * g]; });
+    }
+  }
+  // GR6: stay inside the 24x24 frame.
+  let lo = 0, hi = 24; for (const l of out) for (const [x, y] of l) { lo = Math.min(lo, x, y); hi = Math.max(hi, x, y); }
+  if (lo < 0 || hi > 24) { const sc = Math.min(12 / (12 - lo), 12 / (hi - 12)); const scaled = out.map(l => l.map(([x, y]) => [12 + (x - 12) * sc, 12 + (y - 12) * sc])); scaled.needsMaster = out.needsMaster; return scaled; }
+  return out;
+}
+// Roundness axis: 0 sharp ... 0.5 the master ... 1 round.
+// Sharp side (0..0.5) is master-anchored: the sharp master here is a
+// stand-in made by squaring corner arcs (k = 1 meets the tangents
+// exactly); values in between interpolate as-drawn <-> sharp master.
+function shapeLoops(loops, roundness) {
+  if (roundness < 0.5) return sharpenParts(loops, (0.5 - roundness) / 0.5);
+  if (roundness > 0.5) { const r = (roundness - 0.5) / 0.5 * 2.0; return loops.map(l => isDotLoop(l) ? l : roundLoop(l, r)); }
+  return loops;
+}
+function isDotLoop(pts) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return Math.max(x1 - x0, y1 - y0) <= 3.2; }
+const dOf = loops => loops.map(l => 'M' + l.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join(' ') + 'z').join('');
+
+const plans = {};
+const boxesCache = {};
+function secondaryBoxes(name) {
+  if (boxesCache[name] !== undefined) return boxesCache[name];
+  const idx = SECONDARY[name]; if (!idx) return (boxesCache[name] = null);
+  const o = MODEL.icons[name].variants.outline;
+  return (boxesCache[name] = idx.map(i => { const b = bbox(o.surfaces[i].outer); return [b[0] - 0.6, b[1] - 0.6, b[2] + 0.6, b[3] + 0.6]; }));
+}
+function splitRoles(name, master) {
+  const boxes = secondaryBoxes(name); if (!boxes) return null;
+  const prim = [], sec = [];
+  for (const sf of master.surfaces) { const b = bbox(sf.outer), c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+    (boxes.some(x => c[0] >= x[0] && c[0] <= x[2] && c[1] >= x[1] && c[1] <= x[3]) ? sec : prim).push(sf); }
+  if (!sec.length || !prim.length) return null;
+  return [Object.assign({}, master, {surfaces: prim}), Object.assign({}, master, {surfaces: sec})];
+}
+function iconSvg(name) {
+  const icon = MODEL.icons[name], size = S.size, ink = S.ink;
+  const t = performance.now();
+  const wKey = (fillT === 0 ? 'outline' : fillT === 1 ? 'filled' : null);
+  // GR1: an exact master exists at this coordinate (24px, a master weight, no rounding).
+  if (wKey && size === 24 && S.round === 0.5 && S.weight % 100 === 0 && EXACT[name] && EXACT[name][wKey + '@' + S.weight] && !(S.duo && SECONDARY[name])) {
+    const paths = EXACT[name][wKey + '@' + S.weight].map(p => `<path d="${p.d}" fill-rule="${p.rule}"/>`).join('');
+    times.push(performance.now() - t);
+    return {svg: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${ink}" aria-hidden="true">${paths}</svg>`, exact: true};
+  }
+  let svg;
+  const delta = deltaFor(S.weight, size);
+  let master, weightArg = delta;
+  if (wKey) master = icon.variants[wKey] || icon.variants.outline;
+  else if (!icon.variants.filled) master = icon.variants.outline;
+  else { plans[name] = plans[name] || AN.prepareMorph(icon.variants.outline, icon.variants.filled); master = AN.frameAt(plans[name], fillT); weightArg = 0; }
+  const parts = S.duo ? splitRoles(name, master) : null;
+  if (parts) {
+    const one = (m, color) => R.SVGIcon({icon: {variants: {outline: m}}, variant: 'outline', weight: weightArg, size: 24, colors: {ink: color}}).svg;
+    const a = one(parts[0], ink), b = one(parts[1], S.wash);
+    svg = a.replace('</svg>', b.replace(/^<svg[^>]*>/, '').replace('</svg>', '') + '</svg>');
+  } else {
+    svg = R.SVGIcon({icon: {variants: {outline: master}}, variant: 'outline', weight: weightArg, size: 24, colors: {ink}}).svg;
+  }
+  let needsMaster = false;
+  if (S.round !== 0.5) {
+    svg = svg.replace(/ d="([^"]+)"/g, (m, d) => { const out = shapeLoops(loopsOfD(d), S.round); if (out.needsMaster) needsMaster = true; return ' d="' + dOf(out) + '"'; });
+  }
+  svg = svg.replace(/width="24" height="24"/, `width="${size}" height="${size}"`);
+  times.push(performance.now() - t);
+  return {svg, exact: false, needsMaster};
+}
+
+const MAG = ['lock-open', 'message-circle', 'folder-check', 'rectangle-vertical', 'credit-card', 'cloud-rain'].filter(n => MODEL.icons[n]);
+function shapeD(name, round) {
+  const icon = MODEL.icons[name];
+  const svg = R.SVGIcon({icon, variant: 'outline', weight: deltaFor(S.weight, 24), size: 24}).svg;
+  const d = [...svg.matchAll(/ d="([^"]+)"/g)].map(m => m[1]).join('');
+  return dOf(shapeLoops(loopsOfD(d), round));
+}
+function renderMag() {
+  const name = MAG[0] || NAMES[0];
+  const big = (round, label) => `<figure><svg viewBox="0 0 24 24" width="144" height="144"><path d="${shapeD(name, round)}" fill="${S.ink}" fill-rule="evenodd"/></svg><figcaption>${label}</figcaption></figure>`;
+  const overlay = `<figure><svg viewBox="0 0 24 24" width="192" height="192"><path d="${shapeD(name, 0.5)}" fill="#e4e6eb" fill-rule="evenodd"/>
+    <path d="${shapeD(name, 0)}" fill="none" stroke="#d1242f" stroke-width="0.08"/><path d="${shapeD(name, 1)}" fill="none" stroke="#0064e0" stroke-width="0.08"/></svg>
+    <figcaption>overlay: <b style="color:#d1242f">sharp</b> · grey as drawn · <b style="color:#0064e0">round</b></figcaption></figure>`;
+  document.getElementById('mag').innerHTML = big(0, 'sharp (0): master-anchored, stand-in master, 6×') + big(0.5, 'as drawn (0.5), 6×') + big(1, 'round (1), 6×') + overlay
+    + `<figure><table style="border-collapse:collapse">${[0, 0.5, 1].map(r => `<tr><td style="padding:2px 6px;text-align:right">${r === 0 ? 'sharp' : r === 1 ? 'round' : 'as drawn'}</td>${MAG.map(n => `<td style="padding:2px 4px"><svg viewBox="0 0 24 24" width="24" height="24"><path d="${shapeD(n, r)}" fill="${S.ink}" fill-rule="evenodd"/></svg></td><td style="padding:2px 8px 2px 0"><svg viewBox="0 0 24 24" width="72" height="72"><path d="${shapeD(n, r)}" fill="${S.ink}" fill-rule="evenodd"/></svg></td>`).join('')}</tr>`).join('')}</table><figcaption>6 icons at 24px (1×) and 3×</figcaption></figure>`;
+}
+let render = function () {
+  renderMag();
+  times.length = 0;
+  const T = S.size / 1.25;
+  let exactN = 0;
+  const html = NAMES.map(n => { const r = iconSvg(n); if (r.exact) exactN++;
+    return `<div class="cell" style="font-size:${T}px;font-weight:${S.weight}">${r.svg}<span>${n}</span>${r.exact ? '<i class="x" title="exact master"></i>' : ''}${r.needsMaster ? '<i class="x" style="background:#e8a33d" title="needs an authored sharp master"></i>' : ''}</div>`; }).join('');
+  document.getElementById('grid').innerHTML = html;
+  const sorted = times.slice().sort((a, b) => a - b), q = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+  const two = SCORE.two, five = SCORE.five;
+  document.getElementById('board').innerHTML = `<b>Render cost (this frame)</b><table>
+   <tr><td>per icon</td><td>p50 ${q(0.5).toFixed(2)} ms · p95 ${q(0.95).toFixed(2)} ms</td></tr>
+   <tr><td>decode once</td><td>${decodeMs.toFixed(0)} ms</td></tr>
+   ${SCORE ? `<tr><td>bytes (scoreboard slice)</td><td>${(SCORE.topoicon.bytes_gz_bundle / 1024).toFixed(1)} KB vs ${(SCORE.baseline.bytes_gz_bundle / 1024).toFixed(1)} KB per-icon files</td></tr>` : ''}</table>
+   <div class="legend">A shipped page would use pre-built paths (scripts/export-svg-family.js) for the static states; see render-cost.budget.json.</div>`;
+  document.getElementById('code').textContent =
+`import bell from 'icons/bell.glyph';
+<Icon icon={bell} />            // no props needed
+
+/* theme (CSS custom properties) */
+--icon-weight: ${S.weight};
+--icon-roundness: ${S.round};
+--icon-fill: ${fillT === 1 ? 1 : 0};
+--icon-size: ${S.size}px;
+color: ${S.ink};${S.duo ? `\n--icon-secondary: ${S.wash};   /* duotone role */` : ''}`;
+  document.getElementById('wv').textContent = S.weight + (S.weight % 100 === 0 && S.size === 24 ? ' (master)' : '');
+  document.getElementById('rv').textContent = S.round.toFixed(2);
+  document.getElementById('sv').textContent = S.size + 'px';
+  document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', +b.dataset.fill === (fillT >= 0.5 ? 1 : 0)));
+  for (const id of ['weight', 'round', 'size']) document.getElementById(id).value = S[id];
+  document.getElementById('ink').value = S.ink; document.getElementById('duo').checked = !!S.duo; document.getElementById('wash').value = S.wash;
+}
+
+function animate(to, ms = 320) {
+  const from = Object.assign({}, S, {fill: fillT}), start = performance.now();
+  function step(now) {
+    const k = Math.min(1, (now - start) / ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    S.weight = Math.round(from.weight + (to.weight - from.weight) * e);
+    S.round = +(from.round + (to.round - from.round) * e).toFixed(3);
+    S.size = Math.round(from.size + (to.size - from.size) * e);
+    fillT = from.fill + ((to.fill ?? from.fill) - from.fill) * e;
+    if (k === 1) { fillT = to.fill ?? from.fill; Object.assign(S, to); }
+    else if (k > 0.5 && to.duo !== undefined) { S.duo = to.duo; S.wash = to.wash || S.wash; S.ink = to.ink || S.ink; }
+    render();
+    if (k < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+const pz = document.getElementById('presets');
+for (const name of Object.keys(PRESETS)) { const b = document.createElement('button'); b.textContent = name;
+  b.onclick = () => { pz.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); animate(PRESETS[name]); }; pz.appendChild(b); }
+pz.firstChild.classList.add('on');
+document.getElementById('weight').oninput = e => { S.weight = +e.target.value; render(); };
+document.getElementById('round').oninput = e => { S.round = +e.target.value; render(); };
+document.getElementById('size').oninput = e => { S.size = +e.target.value; render(); };
+document.getElementById('ink').oninput = e => { S.ink = e.target.value; render(); };
+document.getElementById('duo').onchange = e => { S.duo = e.target.checked; render(); };
+document.getElementById('wash').oninput = e => { S.wash = e.target.value; render(); };
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => animate(Object.assign({}, S, {fill: +b.dataset.fill}), 360));
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get('preset') && PRESETS[hash.get('preset')]) { S = Object.assign({}, PRESETS[hash.get('preset')]); fillT = S.fill; }
+for (const k of ['weight', 'round', 'size']) if (hash.get(k)) S[k] = +hash.get(k);
+if (hash.get('fill')) fillT = +hash.get('fill');
+if (hash.get('duo')) S.duo = hash.get('duo') === '1';
+render();
+</script></body></html>
