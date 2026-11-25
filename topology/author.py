@@ -573,7 +573,9 @@ def _compensated_delta(union):
     if _weight_comp_mod is None:
         try:
             import weight_comp
-        except ImportError:
+        except Exception:  # noqa: BLE001 - missing module or its data dirs
+            # generated/weight_comp.py reads generated/icons at import
+            # time; without that data it cannot load.
             weight_comp = False
         _weight_comp_mod = weight_comp
     if _weight_comp_mod:
