@@ -155,6 +155,44 @@ the rules report cite these ids. A rule is implemented when its tests in
   drawn size master that differs from the generated one by more than a
   threshold.
 
+### GR12 — Generated modifiers
+
+- **Intent / impact:** "off", badge, plus/minus/check/x and level
+  variants exist for every icon without being drawn. A library stops
+  shipping one file per combination, and combinations it never drew
+  (a slashed cube, a badged calendar) look like the drawn ones.
+- **Inputs:** the base icon's rendered master at the requested
+  coordinate; the modifier (`slash`, `badge`, `plus`, `minus`, `check`,
+  `x`, `level`); the icon's stroke (`critical.stroke_u`, else 2u, plus
+  the applied weight offset); the target size.
+- **Behavior:**
+  - `slash`: a stroke-wide bar from (2, 2) to (22, 22) (ends move inward
+    when a heavy stroke would put the cap outside the frame), and a knockout
+    band one stroke wide on each side of the bar, cut from the ink.
+  - `badge`: a dot of radius r (default 3u) at the top-right corner, and
+    a knockout ring one stroke wide around it.
+  - `plus`, `minus`, `check`, `x`: an overlay glyph at the bottom-right
+    corner, knockout one stroke wide around its strokes. Stroke width,
+    centre and arm length are fitted to whole pixels at the target size
+    (as GR9).
+  - `level`: a fill inside the master's largest hole, inset one stroke
+    from the ink (less at heavy weights, so the fill stays at least one
+    stroke thick), clipped from the right by the CSS custom property
+    `--icon-level` (0..1). Changing the level changes only CSS.
+  - The knockout is an SVG `<mask>` over the base paths, not an edit of
+    the outlines. Generation runs in the build and authoring tools; at
+    runtime only `--icon-level` changes.
+- **Invariants:** the knockout is at least one stroke wide on every side
+  of the mark (except a clamped level gap, which is flagged); the visible mark stays inside `[0, 24]²` (GR6); the base
+  master and its path data are unchanged under the modifier; grid-fitted
+  overlay stroke edges land on whole pixels at 16, 20 and 24 px.
+- **Flags:** `slash-crosses-small-detail` (the knockout band touches a
+  feature narrower than two strokes, for example a dot);
+  `badge-covers-feature` / `overlay-covers-feature` (at least half of a
+  surface or hole is inside the knockout); `level-cavity-not-rectangular`
+  (the hole is less than 80% of its bounding box); `level-gap-clamped`
+  (the gap between the fill and the ink is less than one stroke).
+
 ## Roles vocabulary (source files)
 
 XMDS colour-codes shapes for its weight generator. The roles map one to
