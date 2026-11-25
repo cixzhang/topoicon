@@ -924,6 +924,73 @@
       .replace(/>/g, '&gt;');
   }
 
+  function svgOpen(size, opts) {
+    var a11y = (typeof opts.title === 'string' && opts.title)
+      ? ' role="img">' + '<title>' + escapeText(opts.title) + '</title>'
+      : ' aria-hidden="true" focusable="false">';
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"'
+      + ' width="' + size + '" height="' + size + '"' + a11y;
+  }
+
+  function exactResult(master, size, opts, warnings, variant,
+                       requestedVariant, weight) {
+    var colors = opts.colors || {};
+    var ink = colors.ink || DEFAULT_INK;
+    var paths = master.exact.map(function (p) {
+      return '<path d="' + escAttr(p.d) + '" fill="' + escAttr(ink) + '"'
+        + (p.rule === 'evenodd' ? ' fill-rule="evenodd"' : '') + '/>';
+    }).join('');
+    var m = opts.transform;
+    if (m) {
+      if (Math.abs(m[0] * m[3] - m[1] * m[2]) < DET_EPS) {
+        throw new RangeError('degenerate transform matrix (|det| < 1e-6)');
+      }
+      paths = '<g transform="matrix(' + m.join(' ') + ')">' + paths + '</g>';
+    }
+    return {
+      svg: svgOpen(size, opts) + paths + '</svg>',
+      exact: true, warnings: warnings, variant: variant,
+      requestedVariant: requestedVariant, size: size, weight: weight,
+      delta: 0, deltaRequested: 0, deltaCapped: false, capReason: null,
+      deadFeatures: [], surfaces: master.surfaces.length,
+      holes: master.surfaces.reduce(function (n, s) { return n + s.holes.length; }, 0)
+    };
+  }
+
+  // Pick the variant for a request (GR1, GR4): the exact master at that
+  // coordinate when one exists, else the nearest master in weight of the
+  // same style that has topology, with the weight offset (in u) that
+  // reaches the requested weight. strokeForWeight(w) gives the stroke in
+  // 24u units (default: 2.0u at 500, 0.25u per 100).
+  function resolveMaster(icon, request, strokeForWeight) {
+    var style = request.style || 'outline';
+    var weight = request.weight || 500;
+    var size = request.size || GRID;
+    var stroke = strokeForWeight || function (w) { return 2 + (w - 500) * 0.0025; };
+    var variants = icon.variants || icon;
+    var best = null;
+    Object.keys(variants).forEach(function (key) {
+      var v = variants[key];
+      if (!v || !Array.isArray(v.surfaces)) return;
+      if (key !== style && key.split(/[@/]/)[0] !== style) return;
+      var ax = v.axes || {};
+      var w = ax.weight || 500, s = ax.size || GRID;
+      if (w === weight && s === size) {
+        best = { variant: key, weight: 0, exact: !!v.exact, d: -1 };
+        return;
+      }
+      if (!v.surfaces.length) return;              // exact-only: cannot generate
+      var dist = Math.abs(w - weight) + Math.abs(s - size) * 10;
+      if (!best || (best.d >= 0 && dist < best.d)) {
+        best = { variant: key, weight: (stroke(weight) - stroke(w)) / 2,
+                 exact: false, d: dist };
+      }
+    });
+    if (!best) return { variant: 'outline', weight: 0, exact: false };
+    delete best.d;
+    return best;
+  }
+
   function SVGIcon(opts) {
     opts = opts || {};
     var warnings = [];
@@ -996,6 +1063,20 @@
     }
     if (!master || !Array.isArray(master.surfaces)) {
       throw new Error('icon has no usable outline master to render');
+    }
+    // (a') GR1: a master stored exactly renders its source path data
+    // unchanged at its own coordinate (no weight change, its own size).
+    if (!coloring && master.exact && master.exact.length) {
+      var ownSize = !master.axes || !master.axes.size || master.axes.size === size;
+      var canGenerate = master.surfaces.length > 0;
+      if ((weight === 0 && ownSize) || !canGenerate) {
+        if (!canGenerate && (weight !== 0 || !ownSize)) {
+          warnings.push('master has exact data but no topology; rendered '
+            + 'unchanged (resolve the request to an anchor master to generate)');
+        }
+        return exactResult(master, size, opts, warnings, variant,
+                           requestedVariant, weight);
+      }
     }
     // Loop table for v2 (optimized) icons: opts.model wins, else
     // opts.loops + opts.quant. v1 icons ignore all three. decodeMaster
@@ -1179,12 +1260,7 @@
     }
     var inner = emitPaths(master, ink, wash, washOpacity,
       variant === 'duotone' ? washLoops : []);
-    var a11y = (typeof opts.title === 'string' && opts.title)
-      ? ' role="img">' + '<title>' + escapeText(opts.title) + '</title>'
-      : ' aria-hidden="true" focusable="false">';
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"'
-      + ' width="' + size + '" height="' + size + '"' + a11y + inner
-      + '</svg>';
+    var svg = svgOpen(size, opts) + inner + '</svg>';
 
     var holes = 0;
     master.surfaces.forEach(function (s) { holes += s.holes.length; });
@@ -1211,6 +1287,7 @@
 
   var api = {
     SVGIcon: SVGIcon,
+    resolveMaster: resolveMaster,
     // Format v2 decoding (v1 input passes through unchanged):
     decodeModel: decodeModel,
     decodeIcon: decodeIcon,

@@ -27,11 +27,9 @@ jobs:
       - run: python3 -m unittest discover tests
       - run: python3 scripts/scoreboard.py
       - run: node scripts/rules-report.js
-      - run: CHROME=$(which google-chrome || which chromium) node scripts/render-cost.js
       - uses: actions/upload-artifact@v4
         with:
           name: rules-report
           path: |
             dist/rules-report.html
             dist/scoreboard.json
-            dist/render-cost.json

@@ -33,6 +33,7 @@ test('GR6: generated heavy weights stay inside the 24x24 frame', (t) => {
   else assert.equal(over, 0);
 });
 
+test('GR4: protected dots keep their area under weight', {todo: 'GR3/GR4 roles not implemented'}, () => {});
 test('GR1: a master at its own coordinate renders its source path data', {todo: 'GR1 not implemented'}, () => {});
 test('GR4: protected dots keep their area under weight', () => {
   let dots = 0;

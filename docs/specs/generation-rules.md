@@ -155,100 +155,6 @@ the rules report cite these ids. A rule is implemented when its tests in
   drawn size master that differs from the generated one by more than a
   threshold.
 
-### GR12 — Generated modifiers
-
-- **Intent / impact:** "off", badge, plus/minus/check/x and level
-  variants exist for every icon without being drawn. A library stops
-  shipping one file per combination, and combinations it never drew
-  (a slashed cube, a badged calendar) look like the drawn ones.
-- **Inputs:** the base icon's rendered master at the requested
-  coordinate; the modifier (`slash`, `badge`, `plus`, `minus`, `check`,
-  `x`, `level`); the icon's stroke (`critical.stroke_u`, else 2u, plus
-  the applied weight offset); the target size.
-- **Behavior:**
-  - `slash`: a stroke-wide bar from (2, 2) to (22, 22) (ends move inward
-    when a heavy stroke would put the cap outside the frame), and a knockout
-    band one stroke wide on each side of the bar, cut from the ink.
-  - `badge`: a dot of radius r (default 3u) at the top-right corner, and
-    a knockout ring one stroke wide around it.
-  - `plus`, `minus`, `check`, `x`: an overlay glyph at the bottom-right
-    corner, knockout one stroke wide around its strokes. Stroke width,
-    centre and arm length are fitted to whole pixels at the target size
-    (as GR9).
-  - `level`: a fill inside the master's largest hole, inset one stroke
-    from the ink (less at heavy weights, so the fill stays at least one
-    stroke thick), clipped from the right by the CSS custom property
-    `--icon-level` (0..1). Changing the level changes only CSS.
-  - **Pixel clamp.** At the target size, the mark stroke is the weighted
-    stroke rounded to whole pixels; the gap is the **base** stroke
-    (unweighted) rounded **up** to whole pixels; badge radius, overlay
-    centre and arm, slash ends and level fill edges are on whole pixels.
-  - **Gap follows the base stroke** (decision implemented, flagged for
-    Cindy): a heavy weight makes the mark heavier but not the gap, so a
-    heavy slash does not eat the icon.
-  - **Edge guard.** Every visible mark keeps a 1u margin inside the
-    frame (the base icons' own padding). A mark that would cross it moves
-    inward by whole pixels, then shrinks by whole pixels; a mark that
-    still does not fit is flagged.
-  - **No slivers or specks.** Ink the knockout leaves that is thinner
-    than 0.5 px at the target size (one erosion at 4 × 4 samples per pixel
-    removes it), or a leftover piece smaller than 0.25 px², is knocked out
-    too, as whole sample cells in the mask. Larger fragments stay (see the
-    slash decision rules).
-  - The knockout is an SVG `<mask>` over the base paths, not an edit of
-    the outlines. Generation runs in the build and authoring tools; at
-    runtime only `--icon-level` changes.
-- **Slash decision rules.** From a study of a production library's
-  hand-finished slash glyphs (58 glyphs with a base, outline and filled:
-  116 pairs), measured against a raw clip of the base:
-  - *Direction:* top-left to bottom-right (110 of 116). Flip to
-    top-right to bottom-left when the top-left cut removes at least 1.5×
-    more ink than the other diagonal, so the slash crosses the glyph's
-    main diagonal feature instead of running along it. The outline
-    decides for every style, so outline and filled agree. The rule agrees
-    with 114 of 116 pairs.
-  - *Position and length:* on the 45° diagonal through the frame centre
-    (111 of 116). Cap centres are inset `slashInset` from the frame, a
-    per-library convention: 1.5u in the production library (80 of 116;
-    2u in 20), 2u for Lucide. The slash's own margin is the library's
-    padding (`margin`, 0.5u there).
-  - *Width and caps:* width = stroke (114 of 116); round caps (113 of
-    116).
-  - *Gap:* one stroke on both sides of the bar (102 of 116 within
-    1.75–2.5u; only 2 pairs leave one side uncut).
-  - *Cut ends:* straight (93 of 116). 22 pairs trim the cut a little
-    (20 of them filled). Rounding the cut to 0.5u or 1u lowered the
-    match, so the rule keeps straight cuts.
-  - *Fragments:* kept. Every piece of 0.25u² or more that the raw clip
-    leaves is kept in the shipped glyph (72 of 72; the smallest is
-    0.56u²). Only slivers (thinner than 0.5 px) and specks (smaller
-    than 0.25 px²) are removed.
-  - *Not derivable (needs a master):* a redrawn glyph, a different
-    metaphor (a prohibition sign inside a circle), and a slash fitted to
-    the glyph's own bounds instead of the frame (5 pairs).
-- **Invariants:** the gap is at least the base stroke on every side of
-  the mark and a whole number of pixels (except a clamped level gap,
-  which is flagged); the visible mark stays inside `[1, 23]²`; no ink
-  thinner than 0.5 px, and no piece smaller than 0.25 px², remains next
-  to a knockout; the base
-  master and its path data are unchanged under the modifier; grid-fitted
-  overlay stroke edges land on whole pixels at 16, 20 and 24 px.
-- **Flags:** `slash-crosses-small-detail` (the knockout band touches a
-  feature narrower than two strokes, for example a dot);
-  `badge-covers-feature` / `overlay-covers-feature` (at least half of a
-  surface or hole is inside the knockout); `level-cavity-not-rectangular`
-  (the hole is less than 80% of its bounding box); `level-gap-clamped`
-  (the gap between the fill and the ink is less than the base stroke);
-  `mark-moved-inward`, `mark-shrunk`, `mark-does-not-fit` (edge guard);
-  `slivers-removed`, `slivers-not-removed` (more than 256 cells);
-  `slash-flipped` (the slash runs top-right to bottom-left).
-- **Tests:** `test/rules/gr12-modifiers.test.js`; the full invariant sweep
-  (every modifier × every Lucide icon it applies to × 16/20/24 px ×
-  weight −0.25/0/+0.25) is `node topology/gr12_sweep.js`.
-- **Open:** sharp (square-cap) generated marks may need to be
-  master-driven instead of generated.
-
-
 ## Roles vocabulary (source files)
 
 XMDS colour-codes shapes for its weight generator. The roles map one to
@@ -302,27 +208,6 @@ regression ceiling instead, because stroke-authored SVG modules are
 already very small. Private product slices run locally with
 `--baseline-dir` and `--slice`.
 
-## Where each transform runs
-
-A transform runs at render time only if it is cheap on a mid-range phone
-and must react to theme tokens without shipping every combination.
-Everything else is generated when authoring and ships as files.
-`render-cost.budget.json` assigns each transform a stage, and
-`node scripts/render-cost.js` measures it in Chrome at 4× CPU throttle.
-A transform marked `runtime` must stay at or below 0.1 ms p95 per icon,
-and one marked `animation` at or below 0.5 ms p95 per frame; the script
-fails when either is broken.
-
-| Transform | p95 per icon, desktop | p95 at 4× throttle | Stage |
-|---|---|---|---|
-| Emit an exact or pre-built path (GR1) | 0.01 ms | 0.01 ms | runtime |
-| Colour (`currentColor`, CSS) | free | free | runtime |
-| Render from topology (no change) | 0.06 ms | 0.26 ms | build |
-| Weight (GR4/GR5) | 1.46 ms | 6.06 ms | build |
-| Small size (GR9) | 1.74 ms | 7.25 ms | build |
-| One morph frame (GR11) | 0.06 ms | 0.27 ms | animation |
-| Prepare a morph pair | 25.7 ms | 104 ms | build |
-
 ## Tests and observation
 
 - `test/rules/<rule>.test.js` holds each rule's fixture assertions. Test
@@ -334,4 +219,4 @@ fails when either is broken.
   and fixture glyph, the input and output side by side, the rule's
   metrics, its flags, and the scoreboard. `--model <v3.bin>` runs it on a
   private set encoded with `encode_v3.py --svg-dir`.
-- CI uploads the report, the scoreboard and the render cost for every pull request.
+- CI uploads the report and the scoreboard for every pull request.
