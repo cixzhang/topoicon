@@ -925,16 +925,32 @@
     return icon.variants ? { variants: out } : out;
   }
 
-  function decodeModel(parsed) {
+  function decodeModel(parsed, options) {
     // Whole-model decode: parsed v3 -> v1 shape (fresh object,
-    // version 1, no loop table). Eager: every loop is decoded.
+    // version 1, no loop table). Eager by default: every loop is
+    // decoded. With {lazy: true} an icon is decoded the first time it is
+    // read (model.icons[name]), so a page pays only for the icons it
+    // renders; Object.keys(model.icons) still lists every icon.
     if (!parsed || parsed.version !== 3 || !Array.isArray(parsed.loops)) {
       throw new TypeError('decodeModel needs a parsed v3 model '
         + '(TopoV3.parse) as its first argument');
     }
+    var lazy = !!(options && options.lazy);
     var icons = {};
     Object.keys(parsed.icons || {}).forEach(function (name) {
-      icons[name] = decodeIcon(parsed, parsed.icons[name]);
+      if (!lazy) {
+        icons[name] = decodeIcon(parsed, parsed.icons[name]);
+        return;
+      }
+      Object.defineProperty(icons, name, {
+        enumerable: true, configurable: true,
+        get: function () {
+          var icon = decodeIcon(parsed, parsed.icons[name]);
+          Object.defineProperty(icons, name, { value: icon, enumerable: true,
+                                               configurable: true, writable: true });
+          return icon;
+        }
+      });
     });
     var out = { format: parsed.format || 'topo-icon-model', version: 1,
                 grid: parsed.grid || 24, icons: icons };

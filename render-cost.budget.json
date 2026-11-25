@@ -1,5 +1,5 @@
 {
- "comment": "Which transforms may run at render time and how much one render may cost on a mid-range phone (4x CPU throttle in Chrome). 'runtime' = every static icon render (budget per icon); 'animation' = one frame of one animating icon; 'build' = pre-generated into files, no runtime budget. A runtime or animation transform above its budget fails `node scripts/render-cost.js`.",
+ "comment": "Which transforms may run at render time and how much one render may cost on a mid-range phone (4x CPU throttle in Chrome). 'runtime' = every static icon render (budget per icon); 'animation' = one frame of one animating icon; 'build' = pre-generated into files, no runtime budget. A runtime or animation transform above its budget fails `node scripts/render-cost.js`. page_first_render_ms_throttled: a page of 100 pre-built icon instances (25 distinct) must render within one 60 fps frame at 4x on first render; pages that generate at render time are reported (no_cache_ms, cache_first_render_ms), not budgeted, because weight and size are build-time stages.",
  "budgets_p95_ms_throttled": {
   "runtime": 0.1,
   "animation": 0.5
@@ -30,6 +30,11 @@
   "morph_prepare": {
    "stage": "build",
    "why": "precompute pair plans; 106 ms p95 at 4x"
+  },
+  "cache_hit": {
+   "stage": "runtime",
+   "why": "a repeat instance of a glyph already built on this page"
   }
- }
+ },
+ "page_first_render_ms_throttled": 16
 }
