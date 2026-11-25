@@ -125,6 +125,24 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Flags:** a master whose stroke differs from the font-matched stroke
   by more than 0.15u (reported, never changed).
 
+
+**Filled mode (knockouts are the strokes).** Cindy: "in filled mode some content or whitespace takes the place of some strokes and it actually makes more sense for heavier weights in those cases to increase the amount of whitespace rather than reduce it." In a filled glyph, each hole has a role (glossary: knockout, counter, dot):
+
+| Hole role | How it is found | At a heavier weight |
+|---|---|---|
+| **Knockout** (calendar grid, check cut into a disc, bubble text lines, a lens ring) | average width (2 × area / perimeter) ≤ `knockoutMaxWidth` (3.2u), or another part sits inside it | widens by `knockout` × delta per side, like an outline stroke (`knockout` = 1) |
+| **Dot knockout** (eyes, calendar day dots) | compact, at most 4.4u | keeps its size (GR4) |
+| **Counter** (a true hole) | everything else | follows the silhouette and keeps its minimum aperture (GR7) |
+
+The outer silhouette moves by `silhouette` × delta, and `silhouette` = 1: the drawn filled masters grow it fully, and a smaller factor scored much worse (0 → 28 of 200 variants clear the gate, 1 → 60).
+
+- **Measured** on 56 filled glyphs of a production library: 50 sampled, plus calendar, speech bubble, smile, check circle, camera and document. Weights 300, 400, 600 and 700 against the drawn masters; 224 variants.
+  - Variants that clear the generate gate (overlap ≥ 0.97 with a matching structure): **62 → 79**.
+  - Calendar 300: 0.913 → 0.952. Smile 700: 0.956 → 0.966.
+  - Keeping knockouts at constant width (`knockout` = 0) clears 78. On the sample, the drawn masters keep most knockouts constant (7 of 9) and widen some (Article). The rule follows Cindy's direction; the two settings differ by one variant.
+- **Detail preservation:** a feature drawn in the 24px master survives at 24px and above (a death estimate never removes it there). Every part and hole of every Lucide variant survives at −0.25u and +0.5u (`test/rules/gr5-filled-weight.test.js`). A feature that cannot survive at a weight fails the packager's structure gate, so the drawn master ships.
+- **Code:** `FILLED_RULE` and `holeRole` in `topology/renderer.js`, applied by default to filled variants. `opts.filledRule` overrides the rule; `null` gives the outline behaviour.
+
 ### GR6 — Containment and pixel precision (last geometric stage)
 
 - **Intent / impact:** no generated icon is cut at the frame or ends in a faint half-pixel edge, at any weight, size or modifier. Users never see a clipped heavy icon in a button, or a blurry edge at 12 or 16px.
