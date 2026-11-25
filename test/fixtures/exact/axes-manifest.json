@@ -1,0 +1,52 @@
+{
+ "comment": "GR15 fixture: the exact-masters fixture plus value-axis metadata on one icon.",
+ "anchor_weight": 500,
+ "topology": "anchors",
+ "icons": {
+  "heart": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "test/fixtures/exact/heart-filled.svg"
+   }
+  ],
+  "bell": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "test/fixtures/exact/bell-filled.svg"
+   }
+  ],
+  "house": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "test/fixtures/exact/house-filled.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 700,
+    "size": 24,
+    "file": "test/fixtures/exact/house-filled.svg"
+   }
+  ]
+ },
+ "axes": {
+  "house": {
+   "level": {
+    "min": 0,
+    "max": 1,
+    "default": 1,
+    "anchors": [
+     0,
+     0.5,
+     1
+    ],
+    "label": "House {percent}"
+   }
+  }
+ }
+}

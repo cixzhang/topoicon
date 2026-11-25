@@ -12,6 +12,7 @@
   },
   "scripts": {
     "test": "node --test 'test/**/*.test.js'",
-    "rules:report": "node scripts/rules-report.js"
+    "rules:report": "node scripts/rules-report.js",
+    "test:types": "npx -y -p typescript@5.6 tsc -p types/tsconfig.json"
   }
 }

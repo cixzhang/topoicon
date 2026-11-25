@@ -12,6 +12,7 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      - run: npm run test:types
   rules:
     runs-on: ubuntu-latest
     steps:
