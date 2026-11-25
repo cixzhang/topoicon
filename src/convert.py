@@ -51,6 +51,30 @@ def _effective(el, root_attrs, prop, default):
     return default
 
 
+# Containers whose children are never painted where they appear. A Figma
+# export wraps the icon in <g clip-path> and puts a full-viewBox <rect> in
+# <defs><clipPath>; that rect is a clip region, not ink.
+NON_RENDERED = {"defs", "clipPath", "mask", "symbol", "pattern", "marker"}
+
+
+def rendered_elements(root):
+    """Yield root and its descendants, skipping non-rendered containers."""
+    stack = [root]
+    while stack:
+        el = stack.pop()
+        if _local(el.tag) in NON_RENDERED:
+            continue
+        yield el
+        stack.extend(reversed(list(el)))
+
+
+def clip_references(svg_text):
+    """Count elements that reference a clip-path or mask (ignored on convert)."""
+    root = ET.fromstring(svg_text)
+    return sum(1 for el in root.iter()
+               if el.get("clip-path") or el.get("mask"))
+
+
 def classify_shapes(svg_text):
     """Return list of (element_xml, kind) in document order.
 
@@ -61,7 +85,7 @@ def classify_shapes(svg_text):
     root = ET.fromstring(svg_text)
     root_attrs = dict(root.attrib)
     out = []
-    for el in root.iter():
+    for el in rendered_elements(root):
         if _local(el.tag) not in DRAWABLES:
             continue
         fill = _effective(el, root_attrs, "fill", "black")
@@ -289,6 +313,9 @@ def convert_svg(svg_text, stroke_width=None, linejoin=None, linecap=None,
     """
     warnings = []
     shapes = classify_shapes(svg_text)
+    if clip_references(svg_text):
+        warnings.append("clip-path/mask references ignored; clip and mask "
+                        "geometry is never treated as ink")
     root_attrs = _root_attrs(svg_text)
     # Apply stroke param overrides at the root so inheritance carries them.
     if stroke_width is not None:
