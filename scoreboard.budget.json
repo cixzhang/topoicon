@@ -1,7 +1,7 @@
 {
- "comment": "Guardrails per slice. scoreboard.slice (CI, Lucide, stroke-authored): per-icon SVG modules are smaller; the ceiling stops a rule PR from widening the gap. Product slices (run locally on private sets) use max_bytes_ratio < 1: topoicon must stay smaller than how the product ships icons today. History: 5.5 at the spec PR; 5.6 with GR1 exact masters (+1.4 KB gzip runtime for the exact-path decoder, the exact emit path and resolveMaster). 5.7 with duotone roles (+0.4 KB gzip runtime). 7.0 after GR10 roundness (#31, merged) and GR12/GR11 runtime: renderer.js +7.6 KB gzip; the guardrail could not run on main while the renderer failed to load.",
+ "comment": "Guardrails per slice. scoreboard.slice (CI, Lucide, stroke-authored): per-icon SVG modules are smaller; the ceiling stops a rule PR from widening the gap. Product slices (run locally on private sets) use max_bytes_ratio < 1: topoicon must stay smaller than how the product ships icons today. History: 5.5 at the spec PR; 5.6 with GR1 exact masters (+1.4 KB gzip runtime for the exact-path decoder, the exact emit path and resolveMaster). 5.7 with duotone roles (+0.4 KB gzip runtime). 7.0 after GR10 roundness (#31, merged) and GR12/GR11 runtime: renderer.js +7.6 KB gzip; the guardrail could not run on main while the renderer failed to load. 7.1 with render perf (+0.6 KB gzip: sweep test, lazy decode).",
  "scoreboard.slice": {
-  "max_bytes_ratio": 7.0,
+  "max_bytes_ratio": 7.1,
   "max_render_ms_per_icon": 1.0,
   "max_masters_per_glyph": 2.0
  },
