@@ -387,6 +387,26 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Invariants:** a value at an anchor renders that anchor's master exactly; the fill part stays inside its empty/full extents; undeclared axes never change geometry.
 - **Flags:** an axis without anchors (all generated), and a family whose steps do not share a fill part (needs a discrete swap instead).
 
+## Iconographic roles (rules in designer vocabulary)
+
+`topology/roles.js` names the topology's features in the vocabulary of `docs/glossary.md`, so rules, flags and reviews use the words designers use. The demo overlays them ("Show roles").
+
+| Role (glossary) | Detected from topology | Rules that use it |
+|---|---|---|
+| dot | small compact surface: extent ≤ 2.2 strokes, width ≥ 0.7 × diameter | GR4: dots keep their size across weights |
+| stem | two antiparallel straight runs about one stroke apart | GR4/GR5: weight follows the font stem |
+| terminal and cap | the outline turns back about 180° within about two strokes; round vs square by its corners | GR10: caps keep their style when roundness changes; GR12: cut ends match the glyph's terminals |
+| join and corner | concave or convex turns above 34° | GR10: corner rounding; joins never round past a stroke |
+| counter | enclosed hole, with its minimum width | GR7: counters keep at least one stroke open at every weight |
+| aperture | a near-closed gap: two far-apart points of one outline, or a terminal close to another part | GR7, GR12: gaps stay at least one stroke wide |
+| keyline | circle, square, portrait or landscape from the bodies' bounds and radial spread | GR14: the keyline decides how the live area grows at small sizes; overshoot keeps round keylines slightly larger |
+| live area and padding | ink bounds and the margin to the frame | GR6 frame; GR14 |
+
+Measured on a production library (50 glyphs, 5 weights):
+- **Classifier vs hand labels** (20 glyphs: 12 used for tuning, 8 held out). Keyline 18/20, terminals 19/20, counters 20/20, dots 19/20, apertures 16/20. Held out alone: 8/8, 8/8, 8/8, 7/8, 7/8.
+- **Roles across weights.** The terminal count and cap styles match the 500 master in 75 of 100 published 300/700 masters and in 79 of 100 generated ones. Counters narrower than one stroke at 700: 9 of 50 published, 6 of 50 generated. So the generator already keeps counters at least as open as the hand-finished set; the rule acts as a flag, not a geometry change.
+- **Overshoot.** Glyphs on a circle keyline extend 23.33u on average, glyphs on a square keyline 22.90u. Round shapes overshoot by about 0.4u, as type design expects.
+
 ## Where each transform runs
 
 A transform runs at render time only if it is cheap on a mid-range phone
