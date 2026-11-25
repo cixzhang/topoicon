@@ -1,0 +1,11 @@
+{
+  "comment": "GR1 fixture: three Lucide-extended filled icons (ISC) stored as exact masters.",
+  "anchor_weight": 500,
+  "topology": "anchors",
+  "icons": {
+    "heart": [{"style": "filled", "weight": 500, "size": 24, "file": "test/fixtures/exact/heart-filled.svg"}],
+    "bell": [{"style": "filled", "weight": 500, "size": 24, "file": "test/fixtures/exact/bell-filled.svg"}],
+    "house": [{"style": "filled", "weight": 500, "size": 24, "file": "test/fixtures/exact/house-filled.svg"},
+              {"style": "filled", "weight": 700, "size": 24, "file": "test/fixtures/exact/house-filled.svg"}]
+  }
+}
