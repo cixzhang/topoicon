@@ -120,6 +120,54 @@ test('GR12: slivers left by a knockout are removed', () => {
   assert.match(out.svg, /<mask [^>]*>.*<rect x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+" fill="black"\/>/);
 });
 
+// A capsule along the top-left to bottom-right diagonal (a glyph whose main
+// feature runs along the default slash).
+function capsuleLoop(a, b, r) {
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const pts = [];
+  for (let i = 0; i <= 16; i++) { const t = ang + Math.PI / 2 + Math.PI * i / 16; pts.push([b[0] + r * Math.cos(t) * -1, b[1] + r * Math.sin(t) * -1]); }
+  for (let i = 0; i <= 16; i++) { const t = ang - Math.PI / 2 + Math.PI * i / 16; pts.push([a[0] + r * Math.cos(t) * -1, a[1] + r * Math.sin(t) * -1]); }
+  return pts;
+}
+
+test('GR12: a slash flips to top-right/bottom-left when the default cut runs along the glyph', () => {
+  const along = M.composeOnSVG({ modifier: 'slash', inner: '', size: 24,
+    loops: [capsuleLoop([5, 5], [19, 19], 2.5)] });
+  assert.equal(along.geometry.direction, 'tr-bl');
+  assert.ok(along.flags.some((f) => f.code === 'slash-flipped'));
+  const across = M.composeOnSVG({ modifier: 'slash', inner: '', size: 24,
+    loops: [capsuleLoop([19, 5], [5, 19], 2.5)] });
+  assert.equal(across.geometry.direction, 'tl-br');
+  assert.equal(run('bell', 'slash').geometry.direction, 'tl-br');
+});
+
+test('GR12: the outline decides the slash direction for every style', () => {
+  const names = Object.keys(model.icons).filter((n, i) => i % 25 === 0 && model.icons[n].variants.filled);
+  for (const name of names) {
+    assert.equal(run(name, 'slash', { variant: 'filled' }).geometry.direction,
+      run(name, 'slash').geometry.direction, name);
+  }
+});
+
+test('GR12: slash ends follow the library inset (Lucide 2u; production 1.5u with a 0.5u margin)', () => {
+  assert.deepEqual(run('bell', 'slash').geometry.strokes[0], [[2, 2], [22, 22]]);
+  const prod = run('bell', 'slash', { slashInset: 1.5, margin: 0.5 });
+  assert.deepEqual(prod.geometry.strokes[0], [[1.5, 1.5], [22.5, 22.5]]);
+  assert.equal(prod.geometry.width, 2);
+  assert.equal(prod.geometry.gap, 2);
+  assert.equal(prod.geometry.cap, 'round');
+});
+
+test('GR12: a fragment the cut leaves is kept; a sliver is removed', () => {
+  const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  // minus at 24px: bar y = 18 from x 15 to 21, knockout reaches y = 21.
+  const keep = M.composeOnSVG({ modifier: 'minus', inner: '', size: 24, loops: [sq(15, 20, 17, 22)] });
+  assert.deepEqual(keep.geometry.extra, []);
+  const drop = M.composeOnSVG({ modifier: 'minus', inner: '', size: 24, loops: [sq(18, 20, 20, 21.3)] });
+  assert.ok(drop.geometry.extra.length > 0);
+  assert.ok(drop.flags.some((f) => f.code === 'slivers-removed'));
+});
+
 test('GR12: an unknown modifier is refused', () => {
   assert.throws(() => run('bell', 'sparkle'), TypeError);
 });

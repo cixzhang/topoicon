@@ -9,7 +9,7 @@
  *   gap     the knockout gap is >= the base stroke and a whole number of
  *           pixels (a flagged level clamp is allowed)
  *   sliver  no ink left by the knockout is thinner than 0.5 px or smaller
- *           than one stroke squared (a leftover fragment)
+ *           than 0.25 px² (a speck)
  *           (rasterized, 4 x 4 samples per pixel; topology/modifier-raster.js)
  * Prints JSON counts; exits 1 when any check fails.
  */
@@ -26,6 +26,7 @@ const SIZES = [16, 20, 24];
 const WEIGHTS = [-0.25, 0, 0.25];
 const MODS = ['slash', 'badge', 'plus', 'minus', 'check', 'x', 'level'];
 const EPS = 1e-6;
+const MIN_SPECK_PX2 = 0.25;
 
 function onGrid(v, size) {
   const p = v * size / 24;
@@ -42,7 +43,8 @@ function check(out, size, M) {
   const v = [];
   const g = out.geometry;
   const b = out.bounds || (g.kind === 'level' ? g.rect : null);
-  if (b && (b[0] < MARGIN - EPS || b[1] < MARGIN - EPS || b[2] > 24 - MARGIN + EPS || b[3] > 24 - MARGIN + EPS)) {
+  const mg = typeof out.margin === 'number' ? out.margin : MARGIN;
+  if (b && (b[0] < mg - EPS || b[1] < mg - EPS || b[2] > 24 - mg + EPS || b[3] > 24 - mg + EPS)) {
     v.push('frame');
   }
   if (g.kind === 'level') {
@@ -55,7 +57,8 @@ function check(out, size, M) {
   const gap = g.kind === 'dot' ? g.knockoutR - g.r : (g.knockoutWidth - g.width) / 2;
   if (gap < BASE_STROKE - EPS || !onGrid(gap, size)) v.push('gap');
   const knock = Object.assign({}, g, { extra: g.extra || [] });
-  if (Raster.slivers(loopsOf(out, M), knock, size, out.stroke * out.stroke).slivers.length) v.push('sliver');
+  const speck = MIN_SPECK_PX2 * (24 / size) * (24 / size);
+  if (Raster.slivers(loopsOf(out, M), knock, size, speck).slivers.length) v.push('sliver');
   return v;
 }
 

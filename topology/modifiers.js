@@ -33,7 +33,9 @@
   var MODIFIERS = ['slash', 'badge', 'plus', 'minus', 'check', 'x', 'level'];
   var SMALL_DETAIL_STROKES = 2; // a loop narrower than 2 strokes is detail
   var COVER_FRACTION = 0.5;     // a loop half inside a knockout is covered
-  var MARGIN = 1;              // u; marks keep the base icon's own padding
+  var DEFAULT_MARGIN = 1;      // u; marks keep the base icon's own padding
+  var FLIP_RATIO = 1.5;        // slash flips when its cut removes 1.5x more ink
+  var MIN_FRAGMENT_PX2 = 0.25; // leftover pieces under 0.25 px² are specks
   var MAX_SLIVER_RECTS = 256;  // perf cap for sliver removal
   var idCounter = 0;
 
@@ -178,16 +180,24 @@
     var cap = (opts.roundness === undefined || opts.roundness >= 0.5)
       ? 'round' : 'square';
     var px = size / GRID;
+    var MARGIN = (typeof opts.margin === 'number') ? opts.margin : DEFAULT_MARGIN;
     var w = fitStrokeWidth(markStroke, size);
     var gap = fitGap(baseStroke, size);
     var flags = [];
     var g;
     if (modifier === 'slash') {
-      // Lucide's "off" bar runs (2, 2) to (22, 22). A heavy stroke moves
-      // the ends inward so the cap keeps the margin.
+      // The bar runs corner to corner on the 45 deg diagonal. slashInset is
+      // the cap centre's inset from the frame (Lucide 2u; a production
+      // library uses 1.5u). A heavy stroke moves the ends inward so the cap
+      // keeps the margin. Ends are on half pixels.
       var capReach = (cap === 'round') ? w / 2 : w * Math.SQRT2 / 2;
-      var e = snapUp(Math.max(2, MARGIN + capReach), size);
-      g = { kind: 'strokes', strokes: [[[e, e], [GRID - e, GRID - e]]],
+      var inset = (typeof opts.slashInset === 'number') ? opts.slashInset : 2;
+      var e = Math.ceil(Math.max(inset, MARGIN + capReach) * px * 2 - 1e-9) / (px * 2);
+      var tlbr = [[[e, e], [GRID - e, GRID - e]]];
+      var trbl = [[[GRID - e, e], [e, GRID - e]]];
+      g = { kind: 'strokes', strokes: opts._slashDir === 'tr-bl' ? trbl : tlbr,
+            alt: opts._slashDir === 'tr-bl' ? tlbr : trbl,
+            direction: opts._slashDir === 'tr-bl' ? 'tr-bl' : 'tl-br',
             width: w, gap: gap, knockoutWidth: w + 2 * gap, cap: cap };
     } else if (modifier === 'badge') {
       var rpx = Math.max(1, Math.round((opts.badgeRadius || 3) * px));
@@ -225,6 +235,7 @@
       return null;
     }
     var b = markBounds(g);
+    g.margin = MARGIN;
     if (b[0] < MARGIN - 1e-9 || b[1] < MARGIN - 1e-9
         || b[2] > GRID - MARGIN + 1e-9 || b[3] > GRID - MARGIN + 1e-9) {
       flags.push({ code: 'mark-does-not-fit' });
@@ -317,9 +328,18 @@
     }).join('');
     var loops = loopsOfD(dAll);
     var id = (opts.idPrefix || 'topo-mod') + '-' + (++idCounter);
+    if (modifier === 'slash' && base.variant !== 'outline' && !opts.directionLoops
+        && variants.outline) {
+      var ob = renderer.SVGIcon({ variant: 'outline', icon: opts.icon,
+        weight: opts.weight || 0, size: size });
+      opts = Object.assign({}, opts, { directionLoops: loopsOfD(
+        (ob.svg.match(/ d="([^"]+)"/g) || []).map(function (q) {
+          return q.slice(4, -1);
+        }).join('')) });
+    }
     var out = { modifier: modifier, stroke: stroke, baseStroke: baseStroke,
                 size: size, flags: [], base: base, geometry: null,
-                loops: loops, margin: MARGIN };
+                loops: loops, margin: opts.margin === undefined ? DEFAULT_MARGIN : opts.margin };
 
     if (modifier === 'level') {
       // The cavity is the master's largest hole (exact structure, before
@@ -384,22 +404,55 @@
       return out;
     }
 
+    return composeMark(modifier, opts, loops, stroke, baseStroke, size,
+      parts.open, title, baseInner, colors, ink, id, out);
+  }
+
+  // Mark + knockout over base ink (any source: a topoicon render or a
+  // drawn SVG with its loops).
+  function composeMark(modifier, opts, loops, stroke, baseStroke, size,
+      open, title, baseInner, colors, ink, id, out) {
+    var raster = resolveRaster();
     var g = geometry(modifier, stroke, baseStroke, size, opts);
+    // Direction: top-left to bottom-right, unless that cut removes
+    // FLIP_RATIO times more ink than the other diagonal (the slash then
+    // runs across the glyph's main diagonal feature, not along it). The
+    // outline decides for every style, so outline and filled agree.
+    if (modifier === 'slash' && (opts.slashDirection || 'auto') !== 'tl-br') {
+      var other = Object.assign({}, g, { strokes: g.alt });
+      var dl = opts.directionLoops || loops;
+      var flip = opts.slashDirection === 'tr-bl'
+        || raster.knockedInk(dl, g, size) > FLIP_RATIO * raster.knockedInk(dl, other, size);
+      if (flip) {
+        g = geometry(modifier, stroke, baseStroke, size,
+          Object.assign({}, opts, { _slashDir: 'tr-bl' }));
+        g.flags.push({ code: 'slash-flipped' });
+      }
+    }
     out.geometry = g;
     out.bounds = markBounds(g);
     out.flags = g.flags.concat(flagsFor(modifier, g, loops, stroke));
-    // No slivers or fragments: ink the knockout leaves that is thinner than
-    // 0.5 px, or smaller than one stroke squared, is knocked out too (whole
-    // sample cells, so the cut is exact at this size).
-    var raster = resolveRaster();
+    // No slivers or specks: ink the knockout leaves that is thinner than
+    // 0.5 px, or smaller than 0.25 px², is knocked out too (whole sample
+    // cells, so the cut is exact at this size). Larger fragments stay: a
+    // production library keeps them.
     var extra = [];
     var removed = 0;
+    var px2 = (GRID / size) * (GRID / size);
+    var minFragment = ((typeof opts.minFragmentPx2 === 'number')
+      ? opts.minFragmentPx2 : MIN_FRAGMENT_PX2) * px2;
+    // Cut-end treatment: cutRadius (u) rounds the convex corners the cut
+    // leaves (0 = straight cut, the default).
+    if (opts.cutRadius > 0) {
+      var rc = raster.roundCutCells(loops, g, size, opts.cutRadius);
+      extra = extra.concat(raster.cellsToRects(rc.cells, rc.pitch));
+    }
     // Each cell grows by one sample on every side, so the partly covered
     // pixels at the piece's edge go too (no anti-aliased residue). A removal
     // can leave a new small piece, so repeat (at most 4 passes).
     for (var pass = 0; pass < 4; pass++) {
       g.extra = extra;
-      var found = raster.slivers(loops, g, size, stroke * stroke);
+      var found = raster.slivers(loops, g, size, minFragment);
       if (!found.slivers.length) break;
       var grow = found.pitch;
       found.slivers.forEach(function (sl) {
@@ -430,17 +483,34 @@
       mark = lineSVG(g.strokes, g.width, 'stroke="' + escAttr(ink) + '" '
         + lineAttrs);
     }
-    out.svg = parts.open + title + '<defs><mask id="' + id
+    out.svg = open + title + '<defs><mask id="' + id
       + '" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">'
       + '<rect width="24" height="24" fill="white"/>' + knock + '</mask></defs>'
       + '<g mask="url(#' + id + ')">' + baseInner + '</g>' + mark + '</svg>';
     return out;
   }
 
+  // Apply a stroke modifier to a drawn SVG: `inner` is its ink markup,
+  // `loops` its outlines as point loops (for flags and slivers).
+  function composeOnSVG(o) {
+    var size = o.size || GRID;
+    var out = { modifier: o.modifier, stroke: o.markStroke || DEFAULT_STROKE,
+      baseStroke: o.baseStroke || DEFAULT_STROKE, size: size, flags: [],
+      geometry: null, loops: o.loops,
+      margin: o.margin === undefined ? DEFAULT_MARGIN : o.margin };
+    var colors = o.colors || {};
+    var open = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="'
+      + size + '" height="' + size + '" aria-hidden="true" focusable="false">';
+    return composeMark(o.modifier, o, o.loops, out.stroke, out.baseStroke, size,
+      open, '', o.inner, colors, colors.ink || 'currentColor',
+      (o.idPrefix || 'topo-mod') + '-' + (++idCounter), out);
+  }
+
   var api = {
     render: render,
+    composeOnSVG: composeOnSVG,
     MODIFIERS: MODIFIERS,
-    MARGIN: MARGIN,
+    MARGIN: DEFAULT_MARGIN,
     // Internals exposed for tests (not part of the public API):
     _loopsOfD: loopsOfD,
     _geometry: geometry,

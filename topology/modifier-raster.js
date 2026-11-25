@@ -100,17 +100,17 @@
 
   // minArea (u², optional): a piece next to the knockout with less area is
   // a leftover fragment and is reported too.
-  function slivers(loops, knock, size, minArea) {
+  // Sample grid of a window around the knockout:
+  // 0 = empty, 1 = remaining ink, 2 = knocked out (inside the knockout).
+  function sampleWindow(loops, knock, size, pad) {
     var n = Math.round(size * SS);
     var pitch = GRID / n;
     var kb = knockBounds(knock);
-    var pad = 3;
     var ix0 = Math.max(0, Math.floor(kb[0] / pitch) - pad);
     var iy0 = Math.max(0, Math.floor(kb[1] / pitch) - pad);
     var ix1 = Math.min(n - 1, Math.ceil(kb[2] / pitch) + pad);
     var iy1 = Math.min(n - 1, Math.ceil(kb[3] / pitch) + pad);
     var w = ix1 - ix0 + 1, h = iy1 - iy0 + 1;
-    if (w <= 0 || h <= 0) return { slivers: [], pitch: pitch };
     var inKnock = knockTest(knock);
     var edges = [];
     loops.forEach(function (l) {
@@ -119,8 +119,8 @@
         if (a[1] !== b[1]) edges.push([a[0], a[1], b[0], b[1]]);
       }
     });
-    // 0 = empty, 1 = remaining ink, 2 = knocked out (inside the knockout)
-    var grid = new Uint8Array(w * h);
+    var grid = new Uint8Array(Math.max(0, w * h));
+    var inkKnocked = 0;
     for (var gy = 0; gy < h; gy++) {
       var y = (iy0 + gy + 0.5) * pitch;
       var xs = [];
@@ -133,12 +133,76 @@
       xs.sort(function (p, q) { return p - q; });
       for (var gx = 0; gx < w; gx++) {
         var x = (ix0 + gx + 0.5) * pitch;
-        if (inKnock(x, y)) { grid[gy * w + gx] = 2; continue; }
         var c = 0;
         for (var k = 0; k < xs.length && xs[k] < x; k++) c++;
-        if (c % 2 === 1) grid[gy * w + gx] = 1;
+        var ink = c % 2 === 1;
+        if (inKnock(x, y)) { grid[gy * w + gx] = 2; if (ink) inkKnocked++; continue; }
+        if (ink) grid[gy * w + gx] = 1;
       }
     }
+    return { n: n, pitch: pitch, ix0: ix0, iy0: iy0, w: w, h: h, grid: grid,
+             inkKnocked: inkKnocked * pitch * pitch };
+  }
+
+  // Ink area (u²) the knockout removes.
+  function knockedInk(loops, knock, size) {
+    return sampleWindow(loops, knock, size, 0).inkKnocked;
+  }
+
+  // Cut-end rounding: remaining ink near the knockout that a disk of
+  // radius r (u) cannot reach from inside the ink (a morphological opening).
+  // Returns sample cells to knock out, so convex cut corners get radius r.
+  function roundCutCells(loops, knock, size, r) {
+    var S = sampleWindow(loops, knock, size, Math.ceil(r * size / GRID * SS) * 3 + 3);
+    var w = S.w, h = S.h, grid = S.grid;
+    var rs = r / S.pitch;
+    var R = Math.ceil(rs);
+    var offs = [];
+    for (var dy = -R; dy <= R; dy++) for (var dx = -R; dx <= R; dx++) {
+      if (dx * dx + dy * dy <= rs * rs) offs.push([dx, dy]);
+    }
+    var inkAt = function (x, y) {
+      if (x < 0 || y < 0 || x >= w || y >= h) {
+        var gx = S.ix0 + x, gy = S.iy0 + y;
+        return gx >= 0 && gy >= 0 && gx < S.n && gy < S.n; // unknown: ink
+      }
+      return grid[y * w + x] === 1;
+    };
+    var centre = new Uint8Array(w * h);
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      if (grid[y * w + x] !== 1) continue;
+      var ok = true;
+      for (var i = 0; i < offs.length && ok; i++) ok = inkAt(x + offs[i][0], y + offs[i][1]);
+      if (ok) centre[y * w + x] = 1;
+    }
+    var near = function (x, y) {
+      for (var i = 0; i < offs.length; i++) {
+        var xx = x + 2 * offs[i][0], yy = y + 2 * offs[i][1];
+        if (xx >= 0 && yy >= 0 && xx < w && yy < h && grid[yy * w + xx] === 2) return true;
+      }
+      return false;
+    };
+    var cells = [];
+    for (var y2 = 0; y2 < h; y2++) for (var x2 = 0; x2 < w; x2++) {
+      if (grid[y2 * w + x2] !== 1) continue;
+      var covered = false;
+      for (var j = 0; j < offs.length && !covered; j++) {
+        var cx = x2 + offs[j][0], cy = y2 + offs[j][1];
+        if (cx < 0 || cy < 0 || cx >= w || cy >= h) { covered = true; break; }
+        if (centre[cy * w + cx]) covered = true;
+      }
+      if (!covered && near(x2, y2)) cells.push([S.ix0 + x2, S.iy0 + y2]);
+    }
+    return { cells: cells, pitch: S.pitch };
+  }
+
+  // minArea (u², optional): a piece next to the knockout with less area is
+  // a leftover fragment and is reported too.
+  function slivers(loops, knock, size, minArea) {
+    var S = sampleWindow(loops, knock, size, 3);
+    var n = S.n, pitch = S.pitch, ix0 = S.ix0, iy0 = S.iy0, w = S.w, h = S.h;
+    var grid = S.grid;
+    if (w <= 0 || h <= 0) return { slivers: [], pitch: pitch };
     var seen = new Uint8Array(w * h);
     var out = [];
     var at = function (x, y) {
@@ -201,7 +265,8 @@
     return rects;
   }
 
-  var api = { slivers: slivers, cellsToRects: cellsToRects, SAMPLES_PER_PX: SS };
+  var api = { slivers: slivers, cellsToRects: cellsToRects, knockedInk: knockedInk,
+              roundCutCells: roundCutCells, SAMPLES_PER_PX: SS };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   }
