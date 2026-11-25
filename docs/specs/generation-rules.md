@@ -186,6 +186,8 @@ pipelines already consume. In order of cost:
 3. **Font-tool sources**: point-compatible masters, size-detail masters as
    glyph swaps over a size range, axes for the icon-font route.
 
+- **Static SVG family (implemented):** `scripts/export-svg-family.js` writes one SVG per style × weight × size with a configurable file-name pattern. Exact masters are written unchanged; every other file is generated and marked `generated` in `manifest.json` for review. This is the build-time stage for transforms too slow to run at render time.
+
 ## Scoreboard (top-line metrics)
 
 Every rule PR reports these on a product slice, against how the product
