@@ -288,7 +288,6 @@ let render = function () {
     return `<div class="cell" style="font-size:${T}px;font-weight:${S.weight}">${r.svg}<span>${n}</span>${r.exact ? '<i class="x" title="exact master"></i>' : ''}${r.needsMaster ? '<i class="x" style="background:#e8a33d" title="needs an authored sharp master"></i>' : ''}</div>`; }).join('');
   document.getElementById('grid').innerHTML = html;
   const sorted = times.slice().sort((a, b) => a - b), q = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
-  const two = SCORE.two, five = SCORE.five;
   document.getElementById('board').innerHTML = `<b>Render cost (this frame)</b><table>
    <tr><td>per icon</td><td>p50 ${q(0.5).toFixed(2)} ms · p95 ${q(0.95).toFixed(2)} ms</td></tr>
    <tr><td>decode once</td><td>${decodeMs.toFixed(0)} ms</td></tr>
@@ -339,7 +338,8 @@ document.getElementById('duo').onchange = e => { S.duo = e.target.checked; rende
 document.getElementById('wash').oninput = e => { S.wash = e.target.value; render(); };
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => animate(Object.assign({}, S, {fill: +b.dataset.fill}), 360));
 const hash = new URLSearchParams(location.hash.slice(1));
-if (hash.get('preset') && PRESETS[hash.get('preset')]) { S = Object.assign({}, PRESETS[hash.get('preset')]); fillT = S.fill; }
+if (hash.get('preset') && PRESETS[hash.get('preset')]) { S = Object.assign({}, PRESETS[hash.get('preset')]); fillT = S.fill;
+  pz.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === hash.get('preset'))); }
 for (const k of ['weight', 'round', 'size']) if (hash.get(k)) S[k] = +hash.get(k);
 if (hash.get('fill')) fillT = +hash.get('fill');
 if (hash.get('duo')) S.duo = hash.get('duo') === '1';
