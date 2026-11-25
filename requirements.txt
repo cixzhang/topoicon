@@ -1,0 +1,8 @@
+# Python deps for the lucide font-icon compiler (use a venv: python3 -m venv .venv)
+fonttools>=4.46
+brotli
+picosvg==0.23.0
+skia-pathops==0.9.2
+lxml>=6.1
+# Duotone COLRv1 prototype only:
+# nanoemoji==0.16.0  (pulls ninja, ufo2ft, etc.; install separately)

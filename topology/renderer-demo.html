@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TopoIcon renderer demo — SVGIcon + animator</title>
+<script src="v3-decoder.js"></script>
+<script src="renderer.js"></script>
+<script src="animator.js"></script>
+<script src="model/sample-model-opt.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 24px 32px; background: #fff; color: #111;
+         font-family: -apple-system, Helvetica, Arial, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  .sub { color: #555; font-size: 13px; margin-bottom: 18px; line-height: 1.5; }
+  .sub code { font-family: ui-monospace, monospace; font-size: 12px;
+              background: #f4f4f4; padding: 1px 4px; border-radius: 3px; }
+  .layout { display: flex; gap: 24px; align-items: flex-start; }
+  .panel { width: 300px; flex: none; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+              color: #555; margin: 18px 0 8px; }
+  .panel h2:first-child { margin-top: 0; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; font-size: 13px; padding: 5px 10px; border: 1px solid #ccc;
+           background: #fff; border-radius: 6px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #888; }
+  button.on { background: #111; color: #fff; border-color: #111; }
+  button:disabled { opacity: .4; cursor: default; }
+  input[type=text], input[type=number], select {
+    font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid #ccc;
+    border-radius: 6px; background: #fff; }
+  input[type=text] { width: 100%; }
+  input[type=range] { width: 100%; }
+  input[type=color] { width: 34px; height: 26px; padding: 0; border: 1px solid #ccc;
+                      border-radius: 4px; background: #fff; cursor: pointer; }
+  .slider-lab { display: flex; justify-content: space-between; font-size: 12px;
+                color: #333; margin: 10px 0 2px; }
+  .slider-lab b { font-family: ui-monospace, monospace; font-weight: 600; }
+  .picker { border: 1px solid #ddd; border-radius: 8px; max-height: 220px;
+            overflow-y: auto; margin-top: 6px; }
+  .picker div { padding: 5px 9px; font-size: 13px; cursor: pointer;
+                font-family: ui-monospace, monospace; }
+  .picker div:hover { background: #f4f4f4; }
+  .picker div.on { background: #111; color: #fff; }
+  .picker .empty { color: #888; cursor: default; font-family: inherit; }
+  .status { font-size: 12px; color: #555; margin-top: 6px; line-height: 1.5; }
+  .status .bad { color: #b00; }
+  .status .ok { color: #166534; }
+  .hint { font-size: 12px; color: #555; margin-top: 6px; line-height: 1.5; }
+  .hint b { color: #111; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px;
+        vertical-align: -1px; margin-right: 5px;
+        border: 1px solid rgba(0,0,0,.15); }
+  .stage-wrap { flex: 1; min-width: 0; }
+  .stage { position: relative; width: 320px; height: 320px; border: 1px solid #ddd;
+           border-radius: 12px; background:
+             repeating-conic-gradient(#f8f8f8 0% 25%, #fff 0% 50%) 0 0 / 24px 24px; }
+  .stage .layer { position: absolute; inset: 0; display: flex; align-items: center;
+                  justify-content: center; }
+  .stage svg { width: 280px; height: 280px; }
+  .strip { display: flex; gap: 10px; margin-top: 12px; }
+  .thumb { width: 96px; border: 1px solid #ddd; border-radius: 8px; padding: 6px 6px 4px;
+           text-align: center; cursor: pointer; background: #fff; }
+  .thumb.on { border-color: #111; box-shadow: 0 0 0 1px #111; }
+  .thumb.missing { opacity: .45; cursor: default; }
+  .thumb svg { width: 72px; height: 72px; }
+  .thumb .cap { font-size: 11px; color: #555; margin-top: 2px; }
+  .readout { font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.6;
+             background: #fafafa; border: 1px solid #eee; border-radius: 8px;
+             padding: 10px 12px; margin-top: 12px; white-space: pre-wrap;
+             word-break: break-word; }
+  .readout .warn { color: #92400e; }
+  .readout .err { color: #b00; }
+  .lab { margin-top: 22px; border-top: 1px solid #ddd; padding-top: 16px; }
+  .lab h2 { font-size: 15px; margin: 0 0 4px; }
+  .lab p { font-size: 12px; color: #555; margin: 0 0 10px; line-height: 1.5; }
+  .lab .row { margin-bottom: 8px; }
+  .lab select { max-width: 170px; }
+  .labstage { width: 200px; height: 200px; border: 1px solid #ddd; border-radius: 10px;
+              display: flex; align-items: center; justify-content: center;
+              position: relative; overflow: hidden; background: #fff; }
+  .labstage svg { width: 180px; height: 180px; }
+  .labstage .layer { position: absolute; inset: 0; display: flex; align-items: center;
+                     justify-content: center; }
+  .note { font-size: 12px; color: #555; line-height: 1.5; margin-top: 18px;
+          border-top: 1px solid #ddd; padding-top: 12px; }
+  .note b { color: #111; }
+
+  /* --- Mobile: stage first, controls below, touch-size targets --- */
+  @media (max-width: 720px) {
+    body { padding: 16px 16px 28px; }
+    h1 { font-size: 18px; }
+    .layout { flex-direction: column; gap: 18px; }
+    .stage-wrap { order: -1; width: 100%; }
+    .panel { width: 100%; }
+    .stage { width: 100%; max-width: 420px; height: auto; aspect-ratio: 1;
+             margin: 0 auto; }
+    .stage svg { width: 88%; height: 88%; }
+    .strip { overflow-x: auto; padding-bottom: 4px;
+             -webkit-overflow-scrolling: touch; }
+    .thumb { flex: none; }
+    button { font-size: 15px; padding: 10px 14px; min-height: 44px;
+             touch-action: manipulation; }
+    input[type=text], input[type=number], select {
+      font-size: 16px; padding: 10px 12px; min-height: 44px; }
+    input[type=range] { height: 32px; }
+    input[type=color] { width: 44px; height: 36px; }
+    .picker { max-height: 260px; }
+    .picker div { padding: 11px 12px; font-size: 14px; }
+    .lab select { max-width: none; flex: 1 1 40%; }
+    .labstage-row { flex-direction: column; }
+    .labstage { width: 100%; max-width: 320px; height: auto; aspect-ratio: 1;
+                margin: 0 auto; }
+    .labstage svg { width: 88%; height: 88%; }
+    .slider-lab { font-size: 13px; }
+  }
+</style></head><body>
+<h1>TopoIcon renderer demo</h1>
+<div class="sub">One rendering path for the topological icon format:
+<code>SVGIcon({variant, icon, weight, size, transform, colors})</code>.
+Weight/size are data transforms (offset → opsz deaths → matrix); variant switching
+and icon switching run the structure animator. Works from <code>file://</code> —
+models load via <code>&lt;script&gt;</code> tags, no fetch.</div>
+
+<div class="layout">
+<div class="panel">
+  <h2>Theme</h2>
+  <div class="row" id="themeBtns">
+    <button data-theme="feather"><span class="sw" style="background:#475569"></span>Feather</button>
+    <button data-theme="bold"><span class="sw" style="background:#7c2d12"></span>Bold</button>
+  </div>
+  <div class="hint"><b>Feather</b> — outline · −0.35u · slate ink, blue wash.
+    <b>Bold</b> — duotone · +0.50u · warm ink, amber wash.<br>Picking a theme
+    resets all controls to the theme's values; tweaking a control after
+    that makes the theme custom.</div>
+
+  <h2>Icon set</h2>
+  <div class="row" id="setBtns">
+    <button data-set="sample" class="on">Sample (5)</button>
+    <button data-set="lucide">Lucide</button>
+    <button data-set="heroicons">Heroicons</button>
+    <button data-set="phosphor">Phosphor</button>
+  </div>
+  <div class="status" id="setStatus"></div>
+
+  <h2>Icon</h2>
+  <input type="text" id="search" placeholder="Search icons…" autocomplete="off">
+  <div class="picker" id="picker"></div>
+
+  <h2>Variant</h2>
+  <div class="row" id="variantBtns">
+    <button data-variant="outline" class="on">outline</button>
+    <button data-variant="filled">filled</button>
+    <button data-variant="duotone">duotone</button>
+    <button data-variant="solid-mini">solid-mini</button>
+  </div>
+
+  <h2>Size <span style="text-transform:none;letter-spacing:0">(opsz, px)</span></h2>
+  <div class="slider-lab"><span>render size</span><b id="sizeVal">24 px</b></div>
+  <input type="range" id="size" min="8" max="64" step="1" value="24">
+
+  <h2>Weight <span style="text-transform:none;letter-spacing:0">(offset, u)</span></h2>
+  <div class="slider-lab"><span>weight adjustment</span><b id="weightVal">0.00 u</b></div>
+  <input type="range" id="weight" min="-1" max="1" step="0.05" value="0">
+
+  <h2>Transform <span style="text-transform:none;letter-spacing:0">(affine matrix)</span></h2>
+  <div class="slider-lab"><span>rotate</span><b id="rotVal">0°</b></div>
+  <input type="range" id="rot" min="-180" max="180" step="1" value="0">
+  <div class="slider-lab"><span>scale X</span><b id="sxVal">1.00×</b></div>
+  <input type="range" id="sx" min="0.25" max="2" step="0.05" value="1">
+  <div class="slider-lab"><span>scale Y</span><b id="syVal">1.00×</b></div>
+  <input type="range" id="sy" min="0.25" max="2" step="0.05" value="1">
+  <div class="row" style="margin-top:8px">
+    <button id="resetTransform">Reset transform</button>
+  </div>
+
+  <h2>Colors</h2>
+  <div class="row">
+    <label style="font-size:12px">ink <input type="color" id="ink" value="#111111"></label>
+    <label style="font-size:12px">wash <input type="color" id="wash" value="#2563eb"></label>
+  </div>
+  <div class="slider-lab"><span>wash opacity</span><b id="woVal">0.45</b></div>
+  <input type="range" id="washOp" min="0.1" max="1" step="0.05" value="0.45">
+
+  <h2>Animation</h2>
+  <div class="row">
+    <label style="font-size:13px"><input type="checkbox" id="animate" checked>
+      animate icon / variant switches</label>
+  </div>
+  <div class="slider-lab"><span>duration</span><b id="durVal">600 ms</b></div>
+  <input type="range" id="duration" min="200" max="2000" step="100" value="600">
+</div>
+
+<div class="stage-wrap">
+  <div class="stage" id="stage"><div class="layer" id="stageLayer"></div></div>
+  <div class="strip" id="strip"></div>
+  <div class="readout" id="readout"></div>
+
+  <div class="lab">
+    <h2>Morph lab — the animator, directly</h2>
+    <p>Pick two icons (same variant). <b>Morph</b> interpolates matched loops and
+    schedules hole/surface events as keyframes when the signatures differ.
+    <b>Switch</b> is the tear treatment: a discrete switch at a keyframe with a
+    crossfade — <b>not</b> a computed slit (this dependency-free animator has no
+    boolean engine). Scrub t, or press Play.</p>
+    <div class="row">
+      <select id="labA"></select><span style="font-size:18px">→</span><select id="labB"></select>
+      <select id="labVariant">
+        <option value="outline">outline</option>
+        <option value="filled">filled</option>
+        <option value="solid-mini">solid-mini</option>
+      </select>
+      <select id="labMode">
+        <option value="morph">morph</option>
+        <option value="switch">switch (tear)</option>
+      </select>
+      <button id="labPlay">Play</button>
+    </div>
+    <div class="slider-lab" style="max-width:420px"><span>t</span><b id="labTVal">0.00</b></div>
+    <input type="range" id="labT" min="0" max="1" step="0.01" value="0" style="max-width:420px">
+    <div class="labstage-row" style="display:flex;gap:16px;align-items:flex-start;margin-top:10px">
+      <div class="labstage" id="labStage"><div class="layer" id="labLayer"></div></div>
+      <div class="readout" id="labReadout" style="margin-top:0;flex:1"></div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>How to read this.</b> <b>Weight</b> offsets every loop (outer loops out, holes in)
+    by weight + the size-compensation delta, clamped by the critical caps — the readout
+    shows requested vs applied delta and what bound it. <b>Size</b> runs the opsz death
+    schedule: holes and island surfaces die below their death size (gap deaths are
+    reported, not applied — merging needs a boolean engine). Variants with
+    <code>critical: null</code> (filled masters here) skip weight/size transforms and
+    render the full master. <b>Transform</b> is an invertible affine matrix applied
+    after weight/size; degenerate matrices are rejected by the renderer.
+    <b>Theme</b> applies a theme object (variant, weight, size, colors) as props —
+    see the theming contract in RENDERER.md. Picking a theme resets every
+    control to the theme's values; tweaking a control after that makes it custom.
+  </div>
+</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var models = {};          // set name -> model object
+  var loadingSets = {};     // set name -> true while its script loads
+  var state = {
+    set: 'sample', icon: 'heart', variant: 'outline',
+    size: 24, weight: 0, rot: 0, sx: 1, sy: 1,
+    ink: '#111111', wash: '#2563eb', washOp: 0.45,
+    animate: true, duration: 600,
+    theme: 'custom', themeNote: ''
+  };
+  var currentAnim = null;   // {cancel} of the running stage animation
+  var labAnim = null;
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---------------------------------------------------------------
+  // Themes — the theming contract (RENDERER.md): a theme is a plain
+  // object shaped like SVGIcon's options minus `icon`. applyTheme
+  // copies its fields into the component props and re-renders; it is
+  // instant, not animated. Variant resolves per icon: an icon that
+  // does not ship the theme's variant falls back to outline.
+  // Bold is duotone, not filled, deliberately: filled masters are
+  // critical: null in v1, so weight/opsz would be inert on them and a
+  // weight: 0.5 theme value would silently do nothing. Duotone's base
+  // is the outline master, which carries critical data, so every
+  // target in the bold theme actually applies.
+  // ---------------------------------------------------------------
+  var THEMES = {
+    feather: { variant: 'outline', weight: -0.35, size: 24,
+               transform: null,
+               colors: { ink: '#475569', wash: '#3b82f6',
+                         washOpacity: 0.35 } },
+    bold: { variant: 'duotone', weight: 0.5, size: 24,
+            transform: null,
+            colors: { ink: '#7c2d12', wash: '#f59e0b',
+                      washOpacity: 0.6 } }
+  };
+  var hashTheme = null;     // theme named by the URL hash, applied at init
+
+  function resolveVariant(themeVariant, icon) {
+    if (icon && icon.variants[themeVariant]) return themeVariant;
+    return 'outline';
+  }
+
+  function syncThemeButtons() {
+    document.querySelectorAll('#themeBtns button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-theme') === state.theme);
+    });
+  }
+
+  function markThemeCustom() {
+    // A manual control change after a theme pick: per-instance props
+    // now override the theme, so the theme is no longer pure.
+    if (state.theme === 'custom') return;
+    state.theme = 'custom';
+    state.themeNote = '';
+    syncThemeButtons();
+  }
+
+  function applyTheme(name) {
+    var theme = THEMES[name];
+    if (!theme) return;
+    state.theme = name;
+    state.themeNote = '';
+    var icon = currentIcon();
+    var variant = resolveVariant(theme.variant, icon);
+    if (variant !== theme.variant) {
+      // The theme's variant is unshipped for this icon — the renderer
+      // would fall back to outline with a warning; resolve it here so
+      // the variant buttons stay consistent with the render.
+      state.themeNote = 'variant ' + theme.variant + ' unshipped for '
+        + state.icon + '; fell back to outline';
+    }
+    state.variant = variant;
+    state.weight = theme.weight;
+    state.size = theme.size;
+    state.ink = theme.colors.ink;
+    state.wash = theme.colors.wash;
+    state.washOp = theme.colors.washOpacity;
+    // Both demo themes use the identity transform. A theme carrying a
+    // matrix would set rot/sx/sy here (rotation + axis scales only —
+    // skew/translate have no slider in this demo).
+    state.rot = 0; state.sx = 1; state.sy = 1;
+    // Sync every control to the theme's values (programmatic .value
+    // sets fire no 'input' events, so this does not mark custom).
+    $('size').value = state.size;
+    $('sizeVal').textContent = state.size + ' px';
+    $('weight').value = state.weight;
+    $('weightVal').textContent = (state.weight >= 0 ? '+' : '')
+      + state.weight.toFixed(2) + ' u';
+    $('rot').value = 0; $('sx').value = 1; $('sy').value = 1;
+    $('rotVal').textContent = '0°';
+    $('sxVal').textContent = '1.00×'; $('syVal').textContent = '1.00×';
+    $('ink').value = state.ink;
+    $('wash').value = state.wash;
+    $('washOp').value = state.washOp;
+    $('woVal').textContent = state.washOp.toFixed(2);
+    syncThemeButtons();
+    syncVariantButtons();
+    renderStage();
+    // The morph lab renders with the current colors too — re-render it
+    // so it does not keep the pre-theme ink.
+    renderLab();
+  }
+
+  document.querySelectorAll('#themeBtns button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      applyTheme(b.getAttribute('data-theme'));
+    });
+  });
+
+  // ---------------------------------------------------------------
+  // Model loading (file:// — <script> tags, no fetch)
+  // ---------------------------------------------------------------
+  // Register a loaded model under its base set name. Full models load
+  // as v2 (optimized) files and register as TOPO_MODELS.<set>_opt;
+  // subsets register as TOPO_MODELS.<set>; both map to models[<set>].
+  // v2 models are decoded to v1 shape on load (TopoRenderer.decodeModel
+  // passes v1 input through unchanged), so everything downstream —
+  // picker, stage, morph lab — works on one shape. decodeModel drops
+  // unknown top-level keys, so the subset provenance block is re-attached
+  // here: the status line reads it.
+  function registerModel(key, m) {
+    var name = key.toLowerCase().replace(/_model_opt$/, '')
+      .replace(/_opt$/, '').replace(/_model$/, '');
+    if (models[name]) return;
+    var decoded = (window.TopoRenderer && TopoRenderer.decodeModel)
+      ? TopoRenderer.decodeModel(m) : m;
+    if (m.subset) decoded.subset = m.subset;
+    models[name] = decoded;
+  }
+
+  function findModel(beforeKeys) {
+    if (window.TOPO_MODELS) {
+      for (var k in window.TOPO_MODELS) {
+        var m = window.TOPO_MODELS[k];
+        if (m && m.icons) registerModel(k, m);
+      }
+    }
+    // Fallback: any NEW window global shaped like a model.
+    Object.keys(window).forEach(function (k) {
+      if (beforeKeys && beforeKeys.indexOf(k) !== -1) return;
+      var v = window[k];
+      if (v && typeof v === 'object' && v.icons) {
+        registerModel(k, v);
+      }
+    });
+  }
+
+  function setStatus(html) { $('setStatus').innerHTML = html; }
+
+  // Model loading order per set: (1) embedded v3 bytes
+  // (window.TOPO_V3_BYTES — the standalone build inlines the full .bin
+  // files as base64, so no fetch is needed at all); (2) over HTTP, fetch
+  // the v3 binary (model/<set>-model-v3.bin) and decode it with TopoV3
+  // via TopoRenderer.decodeModel; (3) fallback: the v2 script-tag path —
+  // a small treeshaken subset on file:// (74 KB for Lucide), the full v2
+  // model over HTTP. The subset registers under the same set name, so
+  // the rest of the demo is unchanged — only the status line says it's
+  // a subset. v3 models decode to the same v1 shape, so everything
+  // downstream — picker, stage, morph lab — works on one shape.
+  var SINGLE_FILE = window.location.protocol === 'file:';
+  var subsetLoaded = {};  // set name -> true when the subset loaded
+  var v3Loaded = {};      // set name -> true when the v3 binary loaded
+
+  function b64ToBytes(b64) {
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  function modelFileFor(name) {
+    if (SINGLE_FILE && name !== 'sample') {
+      return 'model/' + name + '-subset.js';
+    }
+    return 'model/' + name + '-model-opt.js';
+  }
+
+  function loadSet(name, done) {
+    if (models[name]) { done(true); return; }
+    if (loadingSets[name]) return;
+    if (name === 'sample') {
+      findModel(null);
+      done(!!models.sample);
+      return;
+    }
+    // v3 path 1: embedded bytes (standalone build). Decode in a timeout
+    // so the status line paints before the ~2s eager decode blocks.
+    if (window.TOPO_V3_BYTES && window.TOPO_V3_BYTES[name]) {
+      loadingSets[name] = true;
+      setStatus('Decoding ' + name + ' model (v3)…');
+      var b64 = window.TOPO_V3_BYTES[name];
+      setTimeout(function () {
+        try {
+          registerModel(name, b64ToBytes(b64));
+        } catch (e) {
+          loadingSets[name] = false;
+          setStatus('<span class="bad">' + name + ' v3 model failed to '
+            + 'decode (' + e.message + ').</span>');
+          done(false);
+          return;
+        }
+        loadingSets[name] = false;
+        if (models[name]) {
+          v3Loaded[name] = true;
+          done(true);
+        } else {
+          setStatus('<span class="bad">' + name + ' v3 model decoded but '
+            + 'no usable model object was found.</span>');
+          done(false);
+        }
+      }, 30);
+      return;
+    }
+    // v3 path 2: served over HTTP — fetch the binary, fall back to v2
+    // on any failure.
+    if (!SINGLE_FILE && window.fetch) {
+      loadingSets[name] = true;
+      setStatus('Loading ' + name + ' model (v3)…');
+      fetch('model/' + name + '-model-v3.bin').then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      }).then(function (buf) {
+        registerModel(name, new Uint8Array(buf));
+        loadingSets[name] = false;
+        if (models[name]) {
+          v3Loaded[name] = true;
+          done(true);
+        } else {
+          loadSetV2(name, done);
+        }
+      }).catch(function () {
+        loadingSets[name] = false;
+        loadSetV2(name, done);
+      });
+      return;
+    }
+    loadSetV2(name, done);
+  }
+
+  function loadSetV2(name, done) {
+    if (models[name]) { done(true); return; }
+    if (loadingSets[name]) return;
+    loadingSets[name] = true;
+    var file = modelFileFor(name);
+    var isSubset = file.indexOf('-subset.js') !== -1;
+    setStatus('Loading ' + name + ' model…'
+      + (isSubset ? ' (subset for single-file viewing)' : ''));
+    var before = Object.keys(window);
+    var s = document.createElement('script');
+    s.src = file;
+    s.onload = function () {
+      loadingSets[name] = false;
+      findModel(before);
+      if (models[name]) {
+        subsetLoaded[name] = isSubset;
+        done(true);
+      } else {
+        setStatus('<span class="bad">' + name + ' model loaded but no usable '
+          + 'model object was found (expected window.TOPO_MODELS.' + name
+          + ' or window.TOPO_MODELS.' + name + '_opt).</span>');
+        done(false);
+      }
+    };
+    s.onerror = function () {
+      loadingSets[name] = false;
+      setStatus('<span class="bad">' + name + ' model could not be loaded '
+        + '(failed to fetch ' + file + '). The file is built and on disk — '
+        + 'in single-file viewing, large model files can time out before '
+        + 'they finish loading. Try the Sample set, or serve this folder '
+        + 'over HTTP for the full sets.</span>');
+      done(false);
+    };
+    document.head.appendChild(s);
+  }
+
+  function currentModel() { return models[state.set]; }
+  function currentIcon() {
+    var m = currentModel();
+    return m && m.icons[state.icon];
+  }
+
+  // ---------------------------------------------------------------
+  // Rendering
+  // ---------------------------------------------------------------
+  function currentMatrix() {
+    if (state.rot === 0 && state.sx === 1 && state.sy === 1) return null;
+    // T(12,12) · R(rot) · S(sx,sy) · T(-12,-12)
+    var r = state.rot * Math.PI / 180;
+    var c = Math.cos(r), s = Math.sin(r);
+    var a = c * state.sx, b = s * state.sx;
+    var cc = -s * state.sy, d = c * state.sy;
+    return [a, b, cc, d, 12 - 12 * a - 12 * cc, 12 - 12 * b - 12 * d];
+  }
+
+  function renderIcon(icon, variant, opts) {
+    opts = opts || {};
+    return SVGIcon({
+      variant: variant, icon: icon,
+      weight: (opts.weight === undefined) ? state.weight : opts.weight,
+      size: (opts.size === undefined) ? state.size : opts.size,
+      transform: (opts.transform === undefined) ? currentMatrix() : opts.transform,
+      colors: { ink: state.ink, wash: state.wash, washOpacity: state.washOp }
+    });
+  }
+
+  function signatureOf(master) {
+    if (!master) return '—';
+    var holes = master.surfaces.map(function (s) { return s.holes.length; });
+    return master.surfaces.length + ' surface(s), holes [' + holes.join(', ') + ']';
+  }
+
+  function masterFor(icon, variant) {
+    if (!icon) return null;
+    var v = icon.variants[variant];
+    if (!v) return null;
+    if (variant === 'duotone') return icon.variants[v.base || 'outline'] || null;
+    return v;
+  }
+
+  function updateReadout(result, icon) {
+    var lines = [];
+    lines.push('icon: ' + state.icon + '  ·  set: ' + state.set
+      + '  ·  variant: ' + result.variant
+      + (result.variant !== result.requestedVariant
+        ? ' (requested ' + result.requestedVariant + ')' : ''));
+    lines.push('theme: ' + state.theme
+      + (state.themeNote ? ' — ' + state.themeNote : ''));
+    var master = masterFor(icon, result.variant);
+    lines.push('signature: ' + signatureOf(master)
+      + '  ·  rendered: ' + result.surfaces + ' surface(s), '
+      + result.holes + ' hole(s)');
+    lines.push('size: ' + result.size + 'px  ·  weight: '
+      + (result.weight >= 0 ? '+' : '') + result.weight.toFixed(2) + 'u'
+      + '  ·  delta requested ' + result.deltaRequested.toFixed(3) + 'u'
+      + ', applied ' + result.delta.toFixed(3) + 'u'
+      + (result.deltaCapped ? '  [capped: ' + result.capReason + ']' : ''));
+    if (result.deadFeatures.length) {
+      lines.push('opsz deaths applied: ' + result.deadFeatures.map(function (d) {
+        return d.kind + ' @' + d.size_px + 'px';
+      }).join(', '));
+    }
+    var m = currentMatrix();
+    lines.push('matrix: ' + (m ? '[' + m.map(function (v) {
+      return v.toFixed(3);
+    }).join(', ') + ']' : 'identity (none)'));
+    var html = lines.map(function (l) {
+      return l.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    }).join('\n');
+    if (result.warnings.length) {
+      html += '\n' + result.warnings.map(function (w) {
+        return '<span class="warn">⚠ ' + w.replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;') + '</span>';
+      }).join('\n');
+    }
+    $('readout').innerHTML = html;
+  }
+
+  function renderStage() {
+    var icon = currentIcon();
+    if (!icon) return;
+    try {
+      var r = renderIcon(icon, state.variant);
+      $('stageLayer').innerHTML = r.svg;
+      updateReadout(r, icon);
+    } catch (e) {
+      $('stageLayer').innerHTML = '';
+      $('readout').innerHTML = '<span class="err">render error: '
+        + String(e.message).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        + '</span>';
+    }
+    renderStrip();
+  }
+
+  function renderStrip() {
+    var icon = currentIcon();
+    var strip = $('strip');
+    strip.innerHTML = '';
+    if (!icon) return;
+    // The known three, plus any set-specific variant this icon ships
+    // (e.g. Heroicons 'solid-mini'), so every shipped master gets a thumb.
+    var stripVariants = ['outline', 'filled', 'duotone'];
+    Object.keys(icon.variants).forEach(function (v) {
+      if (stripVariants.indexOf(v) === -1) stripVariants.push(v);
+    });
+    stripVariants.forEach(function (v) {
+      var div = document.createElement('div');
+      div.className = 'thumb' + (v === state.variant ? ' on' : '');
+      var has = !!icon.variants[v];
+      if (!has) div.classList.add('missing');
+      var cap = document.createElement('div');
+      cap.className = 'cap';
+      cap.textContent = v + (has ? '' : ' (not shipped)');
+      if (has) {
+        try {
+          var r = renderIcon(icon, v);
+          div.innerHTML = r.svg;
+        } catch (e) {
+          div.innerHTML = '<div style="height:72px"></div>';
+        }
+        div.appendChild(cap);
+        div.addEventListener('click', function () { switchVariant(v); });
+      } else {
+        div.innerHTML = '<div style="height:72px;display:flex;align-items:center;'
+          + 'justify-content:center;color:#999;font-size:22px">—</div>';
+        div.appendChild(cap);
+      }
+      strip.appendChild(div);
+    });
+  }
+
+  function stopStageAnim() {
+    if (currentAnim) { currentAnim.cancel(); currentAnim = null; }
+  }
+
+  // ---------------------------------------------------------------
+  // Animated switching (stage)
+  // ---------------------------------------------------------------
+  function renderFrameInto(frame, layer) {
+    // Morph frames are masters with critical: null — weight/size
+    // transforms do not apply; the current matrix does.
+    var r = SVGIcon({
+      variant: 'outline',
+      icon: { variants: { outline: frame } },
+      size: state.size, weight: 0,
+      transform: currentMatrix(),
+      colors: { ink: state.ink, wash: state.wash,
+                washOpacity: state.washOp }
+    });
+    layer.innerHTML = r.svg;
+    return r;
+  }
+
+  function animateGeometry(fromMaster, toMaster, onDone) {
+    stopStageAnim();
+    var layer = $('stageLayer');
+    currentAnim = animateSwitch(fromMaster, toMaster, {
+      duration: state.duration,
+      onFrame: function (frame) { renderFrameInto(frame, layer); },
+      onDone: function () { currentAnim = null; onDone(); }
+    });
+  }
+
+  function crossfadeWash(fromVariant, toVariant) {
+    // Same base master, wash on/off: stack the two renders and fade.
+    stopStageAnim();
+    var stage = $('stage');
+    var icon = currentIcon();
+    var before = renderIcon(icon, fromVariant).svg;
+    var after = renderIcon(icon, toVariant).svg;
+    var layerB = document.createElement('div');
+    layerB.className = 'layer';
+    layerB.style.opacity = '0';
+    layerB.style.transition = 'opacity ' + state.duration + 'ms ease';
+    $('stageLayer').innerHTML = before;
+    layerB.innerHTML = after;
+    stage.appendChild(layerB);
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () { layerB.style.opacity = '1'; });
+    });
+    setTimeout(function () {
+      $('stageLayer').innerHTML = after;
+      stage.removeChild(layerB);
+      renderStage();
+    }, state.duration + 30);
+  }
+
+  function switchVariant(v) {
+    if (v === state.variant) return;
+    var icon = currentIcon();
+    if (!icon || !icon.variants[v]) return;
+    markThemeCustom();
+    var fromVariant = state.variant;
+    var fromMaster = masterFor(icon, fromVariant);
+    var toMaster = masterFor(icon, v);
+    state.variant = v;
+    syncVariantButtons();
+    if (!state.animate || !fromMaster || !toMaster) { renderStage(); return; }
+    if (fromMaster === toMaster) {
+      // outline <-> duotone on the same base: wash crossfade only.
+      crossfadeWash(fromVariant, v);
+    } else {
+      // Geometry morph; the wash switches discretely at the keyframe
+      // (end of the morph for duotone, start for leaving duotone).
+      animateGeometry(fromMaster, toMaster, function () { renderStage(); });
+    }
+  }
+
+  function switchIcon(name) {
+    if (name === state.icon) return;
+    var model = currentModel();
+    var fromIcon = currentIcon();
+    var toIcon = model.icons[name];
+    if (!toIcon) return;
+    var fromVariant = state.variant;
+    // The new icon may lack the current variant — fall back to outline.
+    var toVariant = toIcon.variants[state.variant] ? state.variant : 'outline';
+    var fromMaster = fromIcon ? masterFor(fromIcon, fromVariant) : null;
+    var toMaster = masterFor(toIcon, toVariant);
+    var oldName = state.icon;
+    state.icon = name;
+    state.variant = toVariant;
+    syncVariantButtons();
+    syncPicker();
+    if (!state.animate || !fromMaster || !toMaster) { renderStage(); return; }
+    animateGeometry(fromMaster, toMaster, function () { renderStage(); });
+  }
+
+  // ---------------------------------------------------------------
+  // Controls
+  // ---------------------------------------------------------------
+  function syncVariantButtons() {
+    var icon = currentIcon();
+    document.querySelectorAll('#variantBtns button').forEach(function (b) {
+      var v = b.getAttribute('data-variant');
+      b.classList.toggle('on', v === state.variant);
+      b.disabled = !(icon && icon.variants[v]);
+    });
+  }
+
+  function syncPicker() {
+    var model = currentModel();
+    var picker = $('picker');
+    var q = $('search').value.trim().toLowerCase();
+    picker.innerHTML = '';
+    if (!model) return;
+    var names = Object.keys(model.icons).sort();
+    var shown = names.filter(function (n) {
+      return !q || n.toLowerCase().indexOf(q) !== -1;
+    });
+    if (!shown.length) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = 'No icons match "' + $('search').value + '".';
+      picker.appendChild(e);
+      return;
+    }
+    shown.forEach(function (n) {
+      var d = document.createElement('div');
+      d.textContent = n;
+      if (n === state.icon) d.classList.add('on');
+      d.addEventListener('click', function () { switchIcon(n); });
+      picker.appendChild(d);
+    });
+  }
+
+  function syncSetButtons() {
+    document.querySelectorAll('#setBtns button').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-set') === state.set);
+    });
+  }
+
+  function applySet(name) {
+    var model = models[name];
+    if (!model) return;
+    state.set = name;
+    var names = Object.keys(model.icons).sort();
+    if (!model.icons[state.icon]) state.icon = names[0];
+    if (!model.icons[state.icon].variants[state.variant]) {
+      state.variant = 'outline';
+    }
+    syncSetButtons();
+    var status = '<span class="ok">' + name + ': ' + names.length
+      + ' icons loaded' + (v3Loaded[name] ? ' (v3)' : '') + '.</span>';
+    if (subsetLoaded[name] && model.subset) {
+      status = '<span class="ok">' + name + ': ' + names.length
+        + ' of ' + model.subset.full_icons + ' icons loaded (subset for '
+        + 'single-file viewing — serve this folder over HTTP for the full '
+        + 'set).</span>';
+    }
+    setStatus(status);
+    syncPicker();
+    syncVariantButtons();
+    syncLabSelects();
+    renderStage();
+  }
+
+  document.querySelectorAll('#setBtns button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var name = b.getAttribute('data-set');
+      if (name === state.set) return;
+      loadSet(name, function (ok) { if (ok) applySet(name); });
+    });
+  });
+
+  document.querySelectorAll('#variantBtns button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      switchVariant(b.getAttribute('data-variant'));
+    });
+  });
+
+  $('search').addEventListener('input', syncPicker);
+
+  function bindSlider(id, valId, fmt, apply, isThemeTarget) {
+    $(id).addEventListener('input', function () {
+      var v = parseFloat($(id).value);
+      $(valId).textContent = fmt(v);
+      if (isThemeTarget !== false) markThemeCustom();
+      apply(v);
+      renderStage();
+    });
+  }
+  bindSlider('size', 'sizeVal', function (v) { return v + ' px'; },
+    function (v) { state.size = v; });
+  bindSlider('weight', 'weightVal', function (v) {
+    return (v >= 0 ? '+' : '') + v.toFixed(2) + ' u';
+  }, function (v) { state.weight = v; });
+  bindSlider('rot', 'rotVal', function (v) { return v + '°'; },
+    function (v) { state.rot = v; });
+  bindSlider('sx', 'sxVal', function (v) { return v.toFixed(2) + '×'; },
+    function (v) { state.sx = v; });
+  bindSlider('sy', 'syVal', function (v) { return v.toFixed(2) + '×'; },
+    function (v) { state.sy = v; });
+  bindSlider('washOp', 'woVal', function (v) { return v.toFixed(2); },
+    function (v) { state.washOp = v; });
+  bindSlider('duration', 'durVal', function (v) { return v + ' ms'; },
+    function (v) { state.duration = v; }, false);
+
+  $('ink').addEventListener('input', function () {
+    markThemeCustom();
+    state.ink = $('ink').value; renderStage();
+  });
+  $('wash').addEventListener('input', function () {
+    markThemeCustom();
+    state.wash = $('wash').value; renderStage();
+  });
+  $('animate').addEventListener('change', function () {
+    state.animate = $('animate').checked;
+  });
+  $('resetTransform').addEventListener('click', function () {
+    markThemeCustom();
+    state.rot = 0; state.sx = 1; state.sy = 1;
+    $('rot').value = 0; $('sx').value = 1; $('sy').value = 1;
+    $('rotVal').textContent = '0°';
+    $('sxVal').textContent = '1.00×'; $('syVal').textContent = '1.00×';
+    renderStage();
+  });
+
+  // ---------------------------------------------------------------
+  // Morph lab
+  // ---------------------------------------------------------------
+  function syncLabSelects() {
+    var model = currentModel();
+    if (!model) return;
+    var names = Object.keys(model.icons).sort();
+    var defaultB = names.filter(function (n) { return n !== state.icon; })[0]
+      || names[0];
+    [['labA', state.icon], ['labB', defaultB]].forEach(function (pair) {
+      var sel = $(pair[0]);
+      var keep = sel.value;
+      sel.innerHTML = '';
+      names.forEach(function (n) {
+        var o = document.createElement('option');
+        o.value = n; o.textContent = n;
+        sel.appendChild(o);
+      });
+      sel.value = (keep && model.icons[keep]) ? keep : pair[1];
+    });
+    renderLab();
+  }
+
+  function labMasters() {
+    var model = currentModel();
+    var v = $('labVariant').value;
+    if (!model) return [null, null];
+    var a = model.icons[$('labA').value];
+    var b = model.icons[$('labB').value];
+    return [a ? masterFor(a, v) : null, b ? masterFor(b, v) : null];
+  }
+
+  function labPlanText(plan) {
+    if (!plan) return 'Pick two icons that both ship this variant.';
+    var lines = [];
+    lines.push('A: ' + $('labA').value + '  →  B: ' + $('labB').value
+      + '  (' + $('labVariant').value + ')');
+    lines.push('signature A: ' + plan.signatureA.surfaces + ' surf, holes ['
+      + plan.signatureA.holes.join(', ') + ']');
+    lines.push('signature B: ' + plan.signatureB.surfaces + ' surf, holes ['
+      + plan.signatureB.holes.join(', ') + ']');
+    lines.push(plan.sameSignature
+      ? 'same signature: pure node interpolation'
+      : 'different signatures: keyframed events');
+    if (plan.events.length) {
+      lines.push('events: ' + plan.events.map(function (e) {
+        return e.type + ' @t=' + e.at;
+      }).join(', '));
+    }
+    lines.push('mean node travel: ' + plan.meanTravel.toFixed(3) + 'u');
+    return lines.join('\n');
+  }
+
+  function renderLab() {
+    var masters = labMasters();
+    var t = parseFloat($('labT').value);
+    $('labTVal').textContent = t.toFixed(2);
+    var layer = $('labLayer');
+    if (!masters[0] || !masters[1]) {
+      layer.innerHTML = '';
+      $('labReadout').textContent = 'Pick two icons that both ship this variant.';
+      return;
+    }
+    var mode = $('labMode').value;
+    if (mode === 'switch') {
+      var frame = TopoAnimator.switchFrame(masters[0], masters[1], t, 0.5);
+      renderFrameInto(frame, layer);
+      $('labReadout').textContent = labPlanText(TopoAnimator.prepareMorph(
+        masters[0], masters[1]))
+        + '\nswitch mode: showing ' + (frame.switched ? 'B' : 'A')
+        + ' (keyframe t=0.5; Play crossfades the two renders)';
+    } else {
+      var plan = TopoAnimator.prepareMorph(masters[0], masters[1]);
+      var f = TopoAnimator.frameAt(plan, t);
+      renderFrameInto(f, layer);
+      $('labReadout').textContent = labPlanText(plan)
+        + (f.eventsFired.length ? '\nevents fired: ' + f.eventsFired.join(', ') : '');
+    }
+  }
+
+  $('labT').addEventListener('input', renderLab);
+  ['labA', 'labB', 'labVariant', 'labMode'].forEach(function (id) {
+    $(id).addEventListener('change', renderLab);
+  });
+
+  $('labPlay').addEventListener('click', function () {
+    var masters = labMasters();
+    if (!masters[0] || !masters[1]) return;
+    if (labAnim) { labAnim.cancel(); labAnim = null; }
+    var layer = $('labLayer');
+    var stage = $('labStage');
+    if ($('labMode').value === 'switch') {
+      // Crossfade between the two stacked renders around the keyframe.
+      var before = SVGIcon({ variant: 'outline',
+        icon: { variants: { outline: masters[0] } },
+        size: state.size, weight: 0,
+        colors: { ink: state.ink } }).svg;
+      var after = SVGIcon({ variant: 'outline',
+        icon: { variants: { outline: masters[1] } },
+        size: state.size, weight: 0,
+        colors: { ink: state.ink } }).svg;
+      var layerB = document.createElement('div');
+      layerB.className = 'layer';
+      layerB.style.opacity = '0';
+      layerB.style.transition = 'opacity 200ms ease';
+      layer.innerHTML = before;
+      layerB.innerHTML = after;
+      stage.appendChild(layerB);
+      var start = null;
+      var dur = state.duration;
+      var rafId = null;
+      var stepped = false;
+      function tick(now) {
+        if (start === null) start = now;
+        var raw = Math.min(1, (now - start) / dur);
+        $('labT').value = raw;
+        $('labTVal').textContent = raw.toFixed(2);
+        if (raw >= 0.5 && !stepped) {
+          stepped = true;
+          layerB.style.opacity = '1';
+        }
+        if (raw < 1) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          layer.innerHTML = after;
+          stage.removeChild(layerB);
+          renderLab();
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+      labAnim = { cancel: function () {
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        if (layerB.parentNode) stage.removeChild(layerB);
+      } };
+    } else {
+      labAnim = animateSwitch(masters[0], masters[1], {
+        duration: state.duration,
+        onFrame: function (frame, t) {
+          $('labT').value = t;
+          $('labTVal').textContent = t.toFixed(2);
+          renderFrameInto(frame, layer);
+          var plan = labAnim.plan;
+          $('labReadout').textContent = labPlanText(plan)
+            + (frame.eventsFired.length
+              ? '\nevents fired: ' + frame.eventsFired.join(', ') : '');
+        },
+        onDone: function () { labAnim = null; renderLab(); }
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------
+  // Init — URL hash may preset state (#icon=eye&variant=duotone&
+  // weight=0.5&size=16&rot=30&sx=1.2&sy=0.8&set=sample&theme=bold),
+  // handy for QA and for sharing a state. A hash theme is applied
+  // after the initial set load, so it overrides the other params.
+  // ---------------------------------------------------------------
+  function applyHash() {
+    var hash = window.location.hash.replace(/^#/, '');
+    if (!hash) return;
+    var params = {};
+    hash.split('&').forEach(function (kv) {
+      var eq = kv.indexOf('=');
+      if (eq === -1) return;
+      params[decodeURIComponent(kv.slice(0, eq))] =
+        decodeURIComponent(kv.slice(eq + 1));
+    });
+    if (params.set) state.set = params.set;
+    if (params.icon) state.icon = params.icon;
+    if (params.variant) state.variant = params.variant;
+    [['size', 'sizeVal', function (v) { return v + ' px'; }],
+     ['weight', 'weightVal', function (v) {
+       return (v >= 0 ? '+' : '') + v.toFixed(2) + ' u';
+     }],
+     ['rot', 'rotVal', function (v) { return v + '°'; }],
+     ['sx', 'sxVal', function (v) { return v.toFixed(2) + '×'; }],
+     ['sy', 'syVal', function (v) { return v.toFixed(2) + '×'; }]
+    ].forEach(function (spec) {
+      var key = spec[0];
+      if (params[key] === undefined) return;
+      var v = parseFloat(params[key]);
+      if (!isFinite(v)) return;
+      state[key] = v;
+      $(key).value = v;
+      $(spec[1]).textContent = spec[2](v);
+    });
+    if (params.ink) { state.ink = params.ink; $('ink').value = params.ink; }
+    if (params.wash) {
+      state.wash = params.wash; $('wash').value = params.wash;
+    }
+    if (params.theme && THEMES[params.theme]) hashTheme = params.theme;
+  }
+
+  function applyHashTheme() {
+    if (!hashTheme) return;
+    var t = hashTheme;
+    hashTheme = null;
+    applyTheme(t);
+  }
+
+  findModel(null);
+  applyHash();
+  if (state.set !== 'sample') {
+    var wantedSet = state.set;
+    loadSet(state.set, function (ok) {
+      if (ok) { applySet(state.set); applyHashTheme(); }
+      else if (models.sample) {
+        state.set = 'sample';
+        applySet('sample');
+        applyHashTheme();
+        setStatus('<span class="bad">' + wantedSet + ' model could not be '
+          + 'loaded (failed to fetch its model file). The file is built '
+          + 'and on disk — in single-file viewing, large model files can '
+          + 'time out before they finish loading.</span> '
+          + 'Showing the Sample set meanwhile; serve this folder over '
+          + 'HTTP for the full sets.');
+      }
+    });
+  } else if (models.sample) {
+    applySet('sample');
+    applyHashTheme();
+  } else {
+    setStatus('<span class="bad">Sample model failed to load '
+      + '(model/sample-model-opt.js missing?).</span>');
+  }
+})();
+</script>
+</body></html>

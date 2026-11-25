@@ -1,0 +1,13 @@
+{
+  "name": "lucide-font-compiler",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Prototype: compile Lucide + lucide-extended icons into themeable icon fonts",
+  "dependencies": {
+    "@phosphor-icons/core": "^2.1.1",
+    "@twbs/fantasticon": "^3.1.0",
+    "heroicons": "^2.2.0",
+    "lucide-extended-static": "^0.12.0",
+    "lucide-static": "^1.77.0"
+  }
+}

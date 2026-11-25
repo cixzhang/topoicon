@@ -1,0 +1,109 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>
+  body { font-family: -apple-system, Helvetica, Arial, sans-serif; margin: 0;
+         padding: 28px 32px 32px; color: #111; background: #fff; width: 1096px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #555; font-size: 13px; margin-bottom: 24px; }
+  h2 { font-size: 15px; margin: 26px 0 10px; border-top: 1px solid #ddd; padding-top: 18px; }
+  h2:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  /* schema tree */
+  .tree { font-size: 13.5px; line-height: 1.5; }
+  .node { border-left: 2px solid #d4d4d4; padding: 2px 0 2px 14px; margin-left: 6px; }
+  .node.root { border-left: none; padding-left: 0; margin-left: 0; }
+  .lbl { font-weight: 600; }
+  .ann { color: #555; font-size: 12.5px; }
+  .key { color: #7c3aed; }
+  .str { color: #166534; }
+  .num { color: #b45309; }
+  .tag { display: inline-block; font-size: 11px; color: #555; border: 1px solid #d4d4d4;
+         border-radius: 9px; padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
+  .tag.stored { color: #166534; border-color: #86efac; background: #f0fdf4; }
+  .tag.computed { color: #92400e; border-color: #fcd34d; background: #fffbeb; }
+  .tag.fallback { color: #555; }
+  /* example cards */
+  .cards { display: flex; gap: 18px; }
+  .card { flex: 1; border: 1px solid #ddd; border-radius: 8px; padding: 14px 14px 12px; }
+  .card h3 { font-size: 14px; margin: 0 0 2px; }
+  .card .kind { font-size: 12px; color: #555; margin-bottom: 10px; }
+  .card .art { text-align: center; margin-bottom: 10px; }
+  .card svg { width: 120px; height: 120px; }
+  pre { margin: 0; font-size: 11.5px; line-height: 1.55; background: #fafafa;
+        border: 1px solid #eee; border-radius: 6px; padding: 10px 11px;
+        overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+  .note { font-size: 12px; color: #555; margin-top: 8px; line-height: 1.5; }
+  .foot { margin-top: 22px; font-size: 12.5px; color: #555; line-height: 1.6;
+          border-top: 1px solid #ddd; padding-top: 12px; }
+</style></head><body>
+<h1>Icon format — data model</h1>
+<div class="sub">Heart as the worked example. All numbers are real, from the Lucide run — outline master decomposed (19/29 nodes), filled master decomposed (33 nodes), duotone wash mapped.</div>
+
+<h2>1 · The schema</h2>
+<div class="tree">
+<div class="node root"><span class="lbl">Icon</span> <span class="ann">— one icon, every variation it ships</span></div>
+<div class="node"><span class="key">name</span>: <span class="str">"heart"</span> · <span class="key">grid</span>: <span class="num">24</span></div>
+<div class="node"><span class="lbl">variants.geometry</span> <span class="tag stored">stored</span> <span class="ann">— one authored structure per shape variant</span>
+  <div class="node"><span class="key">outline</span>: Master &nbsp;·&nbsp; <span class="key">filled</span>: Master <span class="ann">— each a complete topological structure; no variant is derived from another at runtime</span></div>
+  <div class="node"><span class="lbl">Master</span>
+    <div class="node"><span class="key">surfaces</span>[] <span class="ann">— exclusive, non-overlapping; nesting via depth</span>
+      <div class="node"><span class="key">outer</span>: Loop · <span class="key">holes</span>: Loop[] · <span class="key">color</span>: index</div>
+      <div class="node"><span class="lbl">Loop</span> — fixed node count · <span class="key">points</span>: [[x, y] …] <span class="ann">— the interpolation contract, when morphing is wanted</span></div>
+    </div>
+    <div class="node"><span class="key">regions</span> = surfaces + holes <span class="ann">— the colorable units (heart outline: 2 regions); washable regions also include implied closures and plates (PHOSPHOR.md)</span></div>
+  </div>
+</div>
+<div class="node"><span class="lbl">variants.coloring</span> <span class="tag stored">stored</span> <span class="ann">— a region-coloring over a geometry master, not geometry</span>
+  <div class="node"><span class="key">duotone</span>: { <span class="key">base</span>: <span class="str">"outline"</span>, <span class="key">holes</span>: [wash…], <span class="key">surfaces</span>: [color…] } <span class="ann">— one bit (or color index) per hole; wash modes: hole-wash (the wash region IS the hole void) · implied-closure (wash closes an open band) · plate (background shape behind the mark)</span></div>
+</div>
+<div class="node"><span class="lbl">critical values</span> <span class="tag computed">computed</span> <span class="ann">— derived from the structure at build/load time, never stored: opsz schedule (what dies at what size) · δ_max per surface · weight headroom</span></div>
+<div class="node"><span class="lbl">derivation rules</span> <span class="tag fallback">generation / fallback</span> <span class="ann">— not the format: fill patterns · wash rules → first-draft a variant from another; the designer refines it, and the refined version is stored as the master</span></div>
+</div>
+
+<h2>2 · Heart, worked example</h2>
+<div class="cards">
+<div class="card">
+  <h3>outline <span class="ann">— geometry master</span></h3>
+  <div class="kind">1 surface · 1 hole · donut</div>
+  <div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></svg></div>
+<pre>{
+  <span class="key">"surfaces"</span>: [{
+    <span class="key">"outer"</span>: { <span class="key">"nodes"</span>: <span class="num">19</span>,
+      <span class="key">"points"</span>: [[<span class="num">1.00</span>, <span class="num">9.50</span>],
+        [<span class="num">1.00</span>, <span class="num">5.03</span>], [<span class="num">5.17</span>, <span class="num">3.43</span>], …] },
+    <span class="key">"holes"</span>: [{ <span class="key">"nodes"</span>: <span class="num">29</span>,
+      <span class="key">"points"</span>: [[<span class="num">3.00</span>, <span class="num">9.50</span>],
+        [<span class="num">3.00</span>, <span class="num">11.59</span>], [<span class="num">5.70</span>, <span class="num">14.28</span>], …],
+      <span class="key">"inradius_u"</span>: <span class="num">5.59</span> }],
+    <span class="key">"color"</span>: <span class="num">0</span> }]
+}</pre>
+  <div class="note">Computed: δ_max 5.59u, hole-bound · hole dies at 2.1px · 0 deaths at 16px — the weight and size behavior falls out of the structure.</div>
+</div>
+<div class="card">
+  <h3>filled <span class="ann">— geometry master</span></h3>
+  <div class="kind">1 surface · 0 holes · disc</div>
+  <div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#111111"><path d="M14.976 3.17A6.49 6.49 0 0 1 23 9.5l-.005.255c-.108 2.613-1.848 4.513-3.288 5.952l-.012.012-5.477 5.298a3 3 0 0 1-2.2.982 3 3 0 0 1-2.226-.97L4.305 15.72l-.012-.01C2.808 14.222 1 12.256 1 9.5a6.5 6.5 0 0 1 4.174-6.07 6.5 6.5 0 0 1 6.824 1.378 6.5 6.5 0 0 1 2.978-1.64"/></svg></div>
+<pre>{
+  <span class="key">"surfaces"</span>: [{
+    <span class="key">"outer"</span>: { <span class="key">"nodes"</span>: <span class="num">33</span>,
+      <span class="key">"points"</span>: [[<span class="num">14.98</span>, <span class="num">3.17</span>],
+        [<span class="num">16.91</span>, <span class="num">2.70</span>], [<span class="num">18.96</span>, <span class="num">3.14</span>], …] },
+    <span class="key">"holes"</span>: [],
+    <span class="key">"color"</span>: <span class="num">0</span> }]
+}</pre>
+  <div class="note">Own authored structure — a redraw, so its loops don't coincide with the outline's. Stored as-is; nothing is derived from the outline at runtime.</div>
+</div>
+<div class="card">
+  <h3>duotone <span class="ann">— coloring, not geometry</span></h3>
+  <div class="kind">outline + 1 washed hole</div>
+  <div class="art"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.675.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .018L5 15.002c-1.5-1.5-3-3.2-3-5.5" fill="#2563eb" opacity="0.45"/><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.675.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .018L5 15.002c-1.5-1.5-3-3.2-3-5.5" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<pre>{
+  <span class="key">"base"</span>: <span class="str">"outline"</span>,
+  <span class="key">"holes"</span>: [{ <span class="key">"wash"</span>: <span class="num">true</span> }],
+  <span class="key">"surfaces"</span>: [{ <span class="key">"color"</span>: <span class="num">0</span> }]
+}</pre>
+  <div class="note">No geometry stored for a hole-wash — the wash region IS the hole void. One bit per hole (or one color index per hole for N colors). Implied-closure and plate washes carry their own wash geometry (PHOSPHOR.md).</div>
+</div>
+</div>
+
+<div class="foot">Decisions behind this shape: masters per variant (EXPECTATIONS.md #15) · interpolation not necessary (#14) · variants are discrete, weight + size are the axes within a variant (#13) · regions are the colorable units (DUOTONE.md §7). Size: ~366 B per master gzipped in control-point form, so a 3-variant icon is roughly 1 KB.</div>
+</body></html>

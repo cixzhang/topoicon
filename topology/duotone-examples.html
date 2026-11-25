@@ -1,0 +1,139 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+      <style>
+      body { font-family: -apple-system, Helvetica, Arial, sans-serif;
+             margin: 0; padding: 24px 28px; color: #111; background: #fff; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      .sub { color: #555; font-size: 13px; margin-bottom: 20px; }
+      .case { border-top: 1px solid #ddd; padding: 16px 0 20px; }
+      .case h2 { font-size: 16px; margin: 0 0 4px; }
+      .stats { font-size: 12px; color: #555; margin-bottom: 10px; }
+      .row { display: flex; gap: 28px; }
+      .panel { text-align: center; }
+      .panel svg { width: 170px; height: 170px; }
+      .cap { font-size: 12px; color: #555; margin-top: 4px; }
+      .legend { font-size: 12px; color: #555; margin-top: 14px; }
+      .sw { display: inline-block; width: 10px; height: 10px;
+            margin: 0 3px -1px 10px; }
+    </style></head><body>
+      <h1>Duotone — where the wash comes from</h1>
+      <div class="sub">Four representative cases. In the analysis panel:
+      ink is gray, washed holes are green, unwashed holes are orange.
+      The wash is always a union of whole hole voids — never a partial
+      hole, never a whole surface.</div>
+      
+      <div class="case"><h2>eye — multi-surface split (wash picks the pupil)</h2>
+      <div class="stats">2 surface(s) · 2 hole(s) · washed 1/2 · wash class: some-voids · best rule: island_voids (XOR 0.0)</div>
+      <div class="row">
+        <div class="panel"><!-- @license lucide-static v1.77.0 - ISC -->
+<svg
+  class="lucide lucide-eye"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" />
+</svg>
+
+          <div class="cap">outline (lucide-static)</div></div>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6" fill="#2563eb" opacity="0.45"/><path d="M2.063 11.651a1 1 0 0 0 0 .696 10.75 10.75 0 0 0 19.876 0 1 1 0 0 0 0-.696 10.75 10.75 0 0 0-19.876 0" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="cap">duotone as designed (wash blue)</div></div>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1.131,12.713 Q1.122,12.689 1.113,12.666 Q0.872,11.985 1.125,11.304 Q1.131,11.287 1.138,11.271 Q4.136,4.001 12,4.001 Q19.864,4.001 22.862,11.271 Q22.869,11.287 22.875,11.304 Q23.134,12 22.875,12.696 Q22.869,12.713 22.862,12.729 Q19.864,19.999 12,19.999 Q4.146,19.999 1.146,12.749 Q1.138,12.731 1.131,12.713 Z M3,12 Q5.492,17.999 12,17.999 Q18.508,17.999 21,12 Q18.508,6.001 12,6.001 Q5.492,6.001 3,12 Z M16,12 Q16,16 12,16 Q8,16 8,12 Q8,8 12,8 Q16,8 16,12 Z M14,12 Q14,10 12,10 Q10,10 10,12 Q10,14 12,14 Q14,14 14,12 Z" fill="#d4d4d4" fill-rule="nonzero"/><path d="M14,12 Q14,10 12,10 Q10,10 10,12 Q10,14 12,14 Q14,14 14,12 Z" fill="#16a34a" fill-opacity="0.85"/><path d="M3,12 Q5.492,6.001 12,6.001 Q18.508,6.001 21,12 Q18.508,17.999 12,17.999 Q5.492,17.999 3,12 Z M16,12 Q16,8 12,8 Q8,8 8,12 Q8,16 12,16 Q16,16 16,12 Z" fill="#ea580c" fill-opacity="0.85"/></svg>
+          <div class="cap">wash analysis</div></div>
+      </div></div>
+      <div class="case"><h2>heart — hole-wash (single surface, wash = the hole)</h2>
+      <div class="stats">1 surface(s) · 1 hole(s) · washed 1/1 · wash class: all-voids · best rule: all_strict_voids (XOR 0.0)</div>
+      <div class="row">
+        <div class="panel"><!-- @license lucide-static v1.77.0 - ISC -->
+<svg
+  class="lucide lucide-heart"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5" />
+</svg>
+
+          <div class="cap">outline (lucide-static)</div></div>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.675.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .018L5 15.002c-1.5-1.5-3-3.2-3-5.5" fill="#2563eb" opacity="0.45"/><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.675.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .018L5 15.002c-1.5-1.5-3-3.2-3-5.5" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="cap">duotone as designed (wash blue)</div></div>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1,9.5 Q1,5.03 5.174,3.431 Q9.115,1.92 11.999,4.801 Q14.878,1.898 18.833,3.414 Q23.021,5.019 23,9.505 Q23,12.414 19.707,15.707 L14.232,21.004 Q13.35,21.991 12.019,22 Q10.684,22.008 9.789,21.027 L4.304,15.718 Q1,12.414 1,9.5 Z M3,9.5 Q3,11.586 5.696,14.282 L11.204,19.614 Q11.23,19.639 11.254,19.666 Q11.555,20.003 12.006,20 Q12.457,19.997 12.754,19.656 Q12.782,19.624 12.813,19.594 L18.293,14.293 Q21,11.586 21,9.495 Q21.015,6.392 18.117,5.281 Q15.219,4.171 13.156,6.489 Q13.148,6.498 13.139,6.507 Q12.677,7.001 12,7.001 Q11.323,7.001 10.847,6.492 Q8.779,4.191 5.889,5.298 Q3,6.406 3,9.5 Z" fill="#d4d4d4" fill-rule="nonzero"/><path d="M3,9.5 Q3,11.586 5.696,14.282 L11.204,19.614 Q11.23,19.639 11.254,19.666 Q11.555,20.003 12.006,20 Q12.457,19.997 12.754,19.656 Q12.782,19.624 12.813,19.594 L18.293,14.293 Q21,11.586 21,9.495 Q21.015,6.392 18.117,5.281 Q15.219,4.171 13.156,6.489 Q13.148,6.498 13.139,6.507 Q12.677,7.001 12,7.001 Q11.323,7.001 10.847,6.492 Q8.779,4.191 5.889,5.298 Q3,6.406 3,9.5 Z" fill="#16a34a" fill-opacity="0.85"/></svg>
+          <div class="cap">wash analysis</div></div>
+      </div></div>
+      <div class="case"><h2>aperture — single-surface counterexample (7 holes)</h2>
+      <div class="stats">1 surface(s) · 7 hole(s) · washed 6/7 · wash class: some-voids · best rule: k6_smallest (XOR 0.0)</div>
+      <div class="row">
+        <div class="panel"><!-- @license lucide-static v1.77.0 - ISC -->
+<svg
+  class="lucide lucide-aperture"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <path d="m14.31 8 5.74 9.94" />
+  <path d="M9.69 8h11.48" />
+  <path d="m7.38 12 5.74-9.94" />
+  <path d="M9.69 16 3.95 6.06" />
+  <path d="M14.31 16H2.83" />
+  <path d="m16.62 12-5.74 9.94" />
+</svg>
+
+          <div class="cap">outline (lucide-static)</div></div>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2c5.523 0 10 4.477 10 10s-4.477 10-10 10S2 17.523 2 12 6.477 2 12 2M7.5 12l2 4h5l2-4-2-4H10z" fill="#2563eb" opacity="0.45" fill-rule="evenodd"/><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="m14.31 8 5.74 9.94M9.69 8h11.48M7.38 12.003l5.74-9.94m-3.43 13.94-5.74-9.94M14.31 16H2.83m13.79-4-5.74 9.94" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="cap">duotone as designed (wash blue)</div></div>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M23,12 Q23,16.556 19.778,19.778 Q16.556,23 12,23 Q7.444,23 4.222,19.778 Q1,16.556 1,12 Q1,7.444 4.222,4.222 Q7.444,1 12,1 Q16.556,1 19.778,4.222 Q23,7.444 23,12 Z M15.4652,12.0001 L13.7327,9 L10.2671,9 L8.5348,11.9999 L10.2673,15 L13.7329,15 Z M10.3481,20.8615 L12.5779,17 L9.76689,17 Q9.69917,17.0049 9.63017,17 L4.49792,17 Q4.98709,17.7151 5.636,18.364 Q7.66769,20.3957 10.3481,20.8615 Z M11.4221,7 L14.2331,7 Q14.3008,6.99508 14.3698,7 L19.5021,7 Q19.0129,6.28491 18.364,5.636 Q16.3323,3.60431 13.6519,3.13854 Z M7.38007,10.0002 L8.78642,7.56484 Q8.81505,7.50613 8.85219,7.45094 L11.4128,3.01674 Q8.06194,3.21006 5.636,5.636 Q5.3842,5.8878 5.15645,6.14956 Z M15.1478,16.5491 L12.5872,20.9833 Q15.9381,20.7899 18.364,18.364 Q18.6158,18.1122 18.8435,17.8504 L16.6199,13.9998 L15.2136,16.4352 Q15.185,16.4939 15.1478,16.5491 Z M21,12 Q21,10.3993 20.5141,9 L16.0422,9 L17.4448,11.4289 Q17.4859,11.4888 17.518,11.5557 L20.0884,16.0069 Q21,14.1923 21,12 Z M7.9578,15 L6.55519,12.5711 Q6.51406,12.5112 6.482,12.4443 L3.91155,7.99308 Q3,9.80773 3,12 Q3,13.6007 3.48595,15 Z" fill="#d4d4d4" fill-rule="nonzero"/><path d="M10.3481,20.8615 L12.5779,17 L9.76689,17 Q9.69917,17.0049 9.63017,17 L4.49792,17 Q4.98709,17.7151 5.636,18.364 Q7.66769,20.3957 10.3481,20.8615 Z" fill="#16a34a" fill-opacity="0.85"/><path d="M11.4221,7 L14.2331,7 Q14.3008,6.99508 14.3698,7 L19.5021,7 Q19.0129,6.28491 18.364,5.636 Q16.3323,3.60431 13.6519,3.13854 Z" fill="#16a34a" fill-opacity="0.85"/><path d="M7.38007,10.0002 L8.78642,7.56484 Q8.81505,7.50613 8.85219,7.45094 L11.4128,3.01674 Q8.06194,3.21006 5.636,5.636 Q5.3842,5.8878 5.15645,6.14956 Z" fill="#16a34a" fill-opacity="0.85"/><path d="M15.1478,16.5491 L12.5872,20.9833 Q15.9381,20.7899 18.364,18.364 Q18.6158,18.1122 18.8435,17.8504 L16.6199,13.9998 L15.2136,16.4352 Q15.185,16.4939 15.1478,16.5491 Z" fill="#16a34a" fill-opacity="0.85"/><path d="M21,12 Q21,10.3993 20.5141,9 L16.0422,9 L17.4448,11.4289 Q17.4859,11.4888 17.518,11.5557 L20.0884,16.0069 Q21,14.1923 21,12 Z" fill="#16a34a" fill-opacity="0.85"/><path d="M7.9578,15 L6.55519,12.5711 Q6.51406,12.5112 6.482,12.4443 L3.91155,7.99308 Q3,9.80773 3,12 Q3,13.6007 3.48595,15 Z" fill="#16a34a" fill-opacity="0.85"/><path d="M15.4652,12.0001 L13.7327,9 L10.2671,9 L8.5348,11.9999 L10.2673,15 L13.7329,15 Z" fill="#ea580c" fill-opacity="0.85"/></svg>
+          <div class="cap">wash analysis</div></div>
+      </div></div>
+      <div class="case"><h2>ad — strict void (wash = largest hole minus islands)</h2>
+      <div class="stats">3 surface(s) · 3 hole(s) · washed 1/3 · wash class: some-voids · best rule: largest_void (XOR 0.0)</div>
+      <div class="row">
+        <div class="panel"><!-- @license lucide-static v1.77.0 - ISC -->
+<svg
+  class="lucide lucide-ad"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M10 13H6" />
+  <path d="M10 15v-4a2 2 0 0 0-4 0v4" />
+  <path d="M14 14.5a.5.5 0 0 0 .5.5h1a2.5 2.5 0 0 0 2.5-2.5v-1A2.5 2.5 0 0 0 15.5 9h-1a.5.5 0 0 0-.5.5z" />
+  <rect x="2" y="5" width="20" height="14" rx="2" />
+</svg>
+
+          <div class="cap">outline (lucide-static)</div></div>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm-5.5 4a.5.5 0 0 0-.5.5v5a.5.5 0 0 0 .5.5h1a2.5 2.5 0 0 0 2.5-2.5v-1A2.5 2.5 0 0 0 15.5 9zM8 9a2 2 0 0 0-2 2v2h4v-2a2 2 0 0 0-2-2" fill="#2563eb" opacity="0.45" fill-rule="evenodd"/><path d="M10 13H6m4 2v-4a2 2 0 0 0-4 0v4m8-.5a.5.5 0 0 0 .5.5h1a2.5 2.5 0 0 0 2.5-2.5v-1A2.5 2.5 0 0 0 15.5 9h-1a.5.5 0 0 0-.5.5z" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div class="cap">duotone as designed (wash blue)</div></div>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4,4 L20,4 Q23,4 23,7 L23,17 Q23,20 20,20 L4,20 Q1,20 1,17 L1,7 Q1,4 4,4 Z M4,6 Q3,6 3,7 L3,17 Q3,18 4,18 L20,18 Q21,18 21,17 L21,7 Q21,6 20,6 Z M13,14.5 L13,9.5 Q13,8 14.5,8 L15.5,8 Q19,8 19,11.5 L19,12.5 Q19,16 15.5,16 L14.5,16 Q13,16 13,14.5 Z M9,15 L9,14 L7,14 L7,15 Q7,15.414 6.707,15.707 Q6.414,16 6,16 Q5.586,16 5.293,15.707 Q5,15.414 5,15 L5,11 Q5,8 8,8 Q11,8 11,11 L11,15 Q11,15.414 10.707,15.707 Q10.414,16 10,16 Q9.586,16 9.293,15.707 Q9,15.414 9,15 Z M15,14 L15.5,14 Q17,14 17,12.5 L17,11.5 Q17,10 15.5,10 L15,10 Z M9,12 L9,11 Q9,10 8,10 Q7,10 7,11 L7,12 Z" fill="#d4d4d4" fill-rule="nonzero"/><path d="M4,6 L20,6 Q21,6 21,7 L21,17 Q21,18 20,18 L4,18 Q3,18 3,17 L3,7 Q3,6 4,6 Z M13,14.5 Q13,16 14.5,16 L15.5,16 Q19,16 19,12.5 L19,11.5 Q19,8 15.5,8 L14.5,8 Q13,8 13,9.5 Z M9,15 Q9,15.414 9.293,15.707 Q9.586,16 10,16 Q10.414,16 10.707,15.707 Q11,15.414 11,15 L11,11 Q11,8 8,8 Q5,8 5,11 L5,15 Q5,15.414 5.293,15.707 Q5.586,16 6,16 Q6.414,16 6.707,15.707 Q7,15.414 7,15 L7,14 L9,14 Z" fill="#16a34a" fill-opacity="0.85"/><path d="M15,14 L15.5,14 Q17,14 17,12.5 L17,11.5 Q17,10 15.5,10 L15,10 Z" fill="#ea580c" fill-opacity="0.85"/><path d="M9,12 L9,11 Q9,10 8,10 Q7,10 7,11 L7,12 Z" fill="#ea580c" fill-opacity="0.85"/></svg>
+          <div class="cap">wash analysis</div></div>
+      </div></div>
+      <div class="legend">Wash shown in blue at 0.45 opacity for
+      legibility; the real wash is currentColor at 0.15.
+      <span class="sw" style="background:#16a34a"></span>washed hole
+      <span class="sw" style="background:#ea580c"></span>unwashed hole
+      <span class="sw" style="background:#d4d4d4"></span>ink</div>
+      </body></html>
