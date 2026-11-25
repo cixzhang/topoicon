@@ -159,6 +159,12 @@ Key files: `src/classify.py` (stroke/fill classification),
 canonicalization), `src/variable.py` (compat checks, varLib build),
 `src/emit.py` (CSS/JSON/TS), `src/compile.py` (CLI).
 
+## Tests
+
+```bash
+npm test   # Node 18+: decoder, renderer and animator contracts on the shipped models
+```
+
 ## Verification
 
 Every font in `dist/` was rendered in headless Chromium and visually
