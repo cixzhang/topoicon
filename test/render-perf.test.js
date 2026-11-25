@@ -1,0 +1,67 @@
+'use strict';
+// Render performance changes keep output identical (or document why not).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const R = require('../topology/renderer.js');
+const V3 = require('../topology/v3-decoder.js');
+const C = require('../topology/icon-cache.js');
+
+const bytes = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'topology', 'model', 'lucide-model-v3.bin')));
+
+function cross(a, b, c, d) {
+  const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return ((o(a, b, c) > 0) !== (o(a, b, d) > 0)) && ((o(c, d, a) > 0) !== (o(c, d, b) > 0));
+}
+function brute(l) {
+  const n = l.length;
+  if (n < 4) return false;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    const a = l[i], b = l[(i + 1) % n], c = l[j], d = l[(j + 1) % n];
+    // bounding boxes must overlap for a real crossing (excludes collinear float noise)
+    if (Math.max(a[0], b[0]) < Math.min(c[0], d[0]) || Math.max(c[0], d[0]) < Math.min(a[0], b[0])) continue;
+    if (Math.max(a[1], b[1]) < Math.min(c[1], d[1]) || Math.max(c[1], d[1]) < Math.min(a[1], b[1])) continue;
+    if (cross(a, b, c, d)) return true;
+  }
+  return false;
+}
+
+test('the sweep self-intersection test agrees with the all-pairs test', () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let t = 0; t < 5000; t++) {
+    const n = 4 + Math.floor(rnd() * 14), loop = [];
+    for (let i = 0; i < n; i++) loop.push([rnd() * 24, rnd() * 24]);
+    assert.equal(R._loopSelfIntersects(loop), brute(loop), JSON.stringify(loop));
+  }
+});
+
+test('lazy decode lists every icon and decodes one only when read', () => {
+  const eager = V3.decodeModel(V3.parse(bytes));
+  const lazy = V3.decodeModel(V3.parse(bytes), {lazy: true});
+  assert.deepEqual(Object.keys(lazy.icons), Object.keys(eager.icons));
+  for (const name of ['bell', 'heart', 'house']) {
+    assert.equal(R.SVGIcon({icon: lazy.icons[name], variant: 'outline', weight: 0.25}).svg,
+                 R.SVGIcon({icon: eager.icons[name], variant: 'outline', weight: 0.25}).svg);
+  }
+});
+
+test('the shared cache returns the same result for repeat instances and evicts LRU', () => {
+  const m = V3.decodeModel(V3.parse(bytes), {lazy: true});
+  const cache = C.create({renderer: R, max: 2});
+  const a = cache.render({icon: m.icons.bell, variant: 'outline', weight: 0.25, size: 16});
+  const b = cache.render({icon: m.icons.bell, variant: 'outline', weight: 0.2504, size: 16});   // same 0.001u bucket
+  assert.equal(a, b);
+  assert.equal(a.svg, R.SVGIcon({icon: m.icons.bell, variant: 'outline', weight: 0.25, size: 16}).svg);
+  cache.render({icon: m.icons.heart, variant: 'outline'});
+  cache.render({icon: m.icons.house, variant: 'outline'});
+  assert.deepEqual(cache.stats(), {size: 2, max: 2, hits: 1, misses: 3, evictions: 1});
+  cache.setTheme('dark');
+  assert.equal(cache.stats().size, 0);
+});
+
+test('a module-level singleton is shared by every caller', () => {
+  assert.equal(require('../topology/icon-cache.js').shared, C.shared);
+});
