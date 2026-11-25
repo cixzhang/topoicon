@@ -576,12 +576,46 @@
     return false;
   }
 
-  function offsetMaster(master, delta) {
-    // Offset every loop; outer loops +delta, hole loops -delta.
+  // A dot is a small, compact, hole-free surface (a period, a status
+  // dot, a calendar day). Designers keep detail dots the same size at
+  // every weight (XMDS marks them "protected" in its weight generator),
+  // so a weight change leaves them unchanged. In an icon made only of
+  // dots (an ellipsis, a grip) the dots are the body, so they offset.
+  var DOT_MAX_U = 3.2;
+  var DOT_MIN_FILL = 0.6;   // ink area / inscribed-ellipse area
+
+  function isDot(surface) {
+    if (surface.holes.length) return false;
+    var pts = surface.outer;
+    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (var i = 0; i < pts.length; i++) {
+      if (pts[i][0] < x0) x0 = pts[i][0];
+      if (pts[i][0] > x1) x1 = pts[i][0];
+      if (pts[i][1] < y0) y0 = pts[i][1];
+      if (pts[i][1] > y1) y1 = pts[i][1];
+    }
+    var w = x1 - x0, h = y1 - y0;
+    if (Math.max(w, h) > DOT_MAX_U) return false;
+    return loopArea(pts) >= DOT_MIN_FILL * (Math.PI / 4) * w * h;
+  }
+
+  function offsetMaster(master, delta, protectDots) {
+    // Offset every loop; outer loops +delta, hole loops -delta. Dots
+    // keep their size unless protectDots is false.
     // Returns {master} or {master: null, reason}.
     var out = { surfaces: [], critical: master.critical || null };
+    var dots = master.surfaces.map(isDot);
+    var hasBody = dots.indexOf(false) >= 0;
     for (var si = 0; si < master.surfaces.length; si++) {
       var s = master.surfaces[si];
+      if (protectDots !== false && hasBody && dots[si]) {
+        var kept = { outer: s.outer.slice(), holes: [] };
+        if (s.depth !== undefined) kept.depth = s.depth;
+        if (s.opacity !== undefined) kept.opacity = s.opacity;
+        if (s.role !== undefined) kept.role = s.role;
+        out.surfaces.push(kept);
+        continue;
+      }
       var outer = offsetLoop(s.outer, delta);
       if (!outer) {
         return { master: null,
@@ -1737,7 +1771,7 @@
         var lastReason = null;
         var baseArea = inkArea(master);
         for (var tries = 0; tries < 7 && applied === null; tries++) {
-          var res = offsetMaster(master, attempt);
+          var res = offsetMaster(master, attempt, opts.protectDots);
           if (res.master) {
             // Erosion guard: a negative delta that annihilates most of
             // the ink (a 2u Lucide band erodes to nothing at -1u) is a

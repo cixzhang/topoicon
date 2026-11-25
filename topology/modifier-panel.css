@@ -1,0 +1,20 @@
+/* TopoIcon modifier panel styles (class prefix "tmp-"). */
+.tmp-panel { font: 13px/1.4 system-ui, sans-serif; color: inherit; }
+.tmp-title { font-size: 16px; margin: 0 0 4px; }
+.tmp-sub { margin: 0 0 12px; opacity: 0.75; }
+.tmp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.tmp-card { margin: 0; padding: 12px; border: 1px solid rgba(127, 127, 127, 0.3); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
+.tmp-row, .tmp-sizes { display: flex; gap: 12px; align-items: flex-end; }
+.tmp-cell, .tmp-size { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.tmp-cell svg { width: 48px; height: 48px; }
+.tmp-hero svg { outline: 1px dashed rgba(127, 127, 127, 0.5); outline-offset: 2px; }
+.tmp-label { font-size: 11px; opacity: 0.7; }
+.tmp-cap { display: flex; flex-direction: column; gap: 2px; }
+.tmp-replaces { font-size: 12px; }
+.tmp-flag { font-size: 12px; color: #b35c00; }
+.tmp-miss { margin: 0; opacity: 0.7; }
+.tmp-slider { width: 100%; }
+@media (forced-colors: active) {
+  .tmp-card { border-color: CanvasText; }
+  .tmp-flag { color: CanvasText; }
+}

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TopoIcon generated modifiers (GR12)</title>
+<link rel="stylesheet" href="modifier-panel.css">
+<style>
+  body { margin: 24px; color: #1c1c1e; background: #fff; font: 13px system-ui, sans-serif; }
+  .controls { display: flex; gap: 20px; align-items: center; margin: 0 0 16px; }
+  #bench { font: 12px ui-monospace, monospace; white-space: pre; }
+</style>
+</head>
+<body>
+<!-- Serve the topology/ directory over HTTP (the model is fetched):
+     python3 -m http.server -d topology, then open /modifiers-demo.html.
+     ?bench adds a per-render cost measurement. -->
+<div class="controls">
+  <label>Weight offset <input id="weight" type="range" min="0" max="1" step="0.05" value="0"></label>
+  <label><input id="square" type="checkbox"> Square caps (roundness 0)</label>
+</div>
+<div id="panel"></div>
+<div id="bench"></div>
+<script src="v3-decoder.js"></script>
+<script src="renderer.js"></script>
+<script src="modifier-raster.js"></script>
+<script src="modifiers.js"></script>
+<script src="modifier-panel.js"></script>
+<script>
+(async function () {
+  const bytes = new Uint8Array(await (await fetch('model/lucide-model-v3.bin')).arrayBuffer());
+  const model = TopoV3.decodeModel(TopoV3.parse(bytes));
+  const weight = document.getElementById('weight');
+  const square = document.getElementById('square');
+  const getTheme = () => ({ weight: Number(weight.value), ink: '#1c1c1e',
+    wash: 'rgba(28, 28, 30, 0.12)', roundness: square.checked ? 0 : 1 });
+  const icons = [
+    { name: 'bell', modifier: 'slash', compare: 'bell-off', replaces: 'Lucide draws bell-off by hand.' },
+    { name: 'box', modifier: 'slash', replaces: 'Lucide does not ship a slashed box.' },
+    { name: 'message-circle', modifier: 'badge', replaces: 'Lucide does not ship a badged message-circle.' },
+    { name: 'calendar', modifier: 'plus', compare: 'calendar-plus', replaces: 'Lucide draws calendar-plus by hand.' },
+    { name: 'calendar', modifier: 'check', compare: 'calendar-check', replaces: 'Lucide draws calendar-check by hand.' },
+    { name: 'battery', modifier: 'level', level: 0.6, compare: 'battery-medium', replaces: 'Lucide ships 4 fixed battery levels.' },
+    { name: 'circle-dot', modifier: 'slash', replaces: 'Shows a flag: the slash crosses the dot.' }
+  ];
+  const panel = mountModifierPanel(document.getElementById('panel'), {
+    renderer: TopoRenderer, modifiers: TopoModifiers, model, getTheme, icons,
+    subtitle: 'Generated from the base icon by GR12 modifiers; knockouts are SVG masks; level is a CSS custom property.'
+  });
+  weight.addEventListener('input', () => panel.update());
+  square.addEventListener('change', () => panel.update());
+  document.body.dataset.ready = '1';
+
+  if (location.search.includes('bench')) {
+    // Per-render cost: build the SVG string; then also insert it and
+    // force layout (with_dom).
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const names = Object.keys(model.icons);
+    const pick = (i) => model.icons[names[(i * 7919) % names.length]];
+    const out = {};
+    // performance.now() is coarsened to 0.1 ms here, so each sample times
+    // a batch of 20 renders and divides.
+    const BATCH = 20;
+    for (const mod of ['slash', 'badge', 'plus']) {
+      const build = [], dom = [];
+      for (let i = 0; i < 60; i++) {
+        const batch = Array.from({ length: BATCH }, (_, k) => pick(i * BATCH + k));
+        const t0 = performance.now();
+        const svgs = batch.map((icon) => TopoModifiers.render({ renderer: TopoRenderer, icon, modifier: mod, size: 24 }).svg);
+        const t1 = performance.now();
+        for (const svg of svgs) { host.innerHTML = svg; host.getBoundingClientRect(); }
+        const t2 = performance.now();
+        if (i >= 10) { build.push((t1 - t0) / BATCH); dom.push((t2 - t0) / BATCH); }
+      }
+      const q = (a, p) => { const s = a.slice().sort((x, y) => x - y); return Number(s[Math.floor(p * (s.length - 1))].toFixed(3)); };
+      out[mod] = { build_p50: q(build, 0.5), build_p95: q(build, 0.95), with_dom_p50: q(dom, 0.5), with_dom_p95: q(dom, 0.95) };
+    }
+    host.remove();
+    document.getElementById('bench').textContent = JSON.stringify(out, null, 1);
+    document.body.dataset.bench = JSON.stringify(out);
+  }
+})();
+</script>
+</body>
+</html>
