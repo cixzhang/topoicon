@@ -34,7 +34,8 @@ This file IMPORTS the pipeline — it never edits or reimplements it:
   topology/fill_generate*.py generate() (imported defensively; see
                        load_fill_module — both files are edited
                        concurrently by other agents)
-  generated/weight_comp.py  compensated_delta (lazy import)
+  generated/weight_comp.py  compensated_delta (lazy import; falls back to
+                            src/critical.py's structural prediction)
   generated/generate.py     check_profile (lazy import, recombiner only)
 
 Critical values are computed FRESH for every master with
@@ -560,12 +561,30 @@ _weight_comp_mod = None
 
 
 def _compensated_delta(union):
-    """generated/weight_comp.py compensated_delta, lazily imported."""
+    """The 16px compensation delta for a union.
+
+    Uses generated/weight_comp.py (the empirical derivation) when it is
+    importable. Otherwise uses the structural prediction from
+    src/critical.py (delta_predicted_u, the same value model_critical
+    stores), which TOPOLOGY.md reports within 0.02u of the empirical
+    delta on 96.8% of Lucide. The binder names which method was used.
+    """
     global _weight_comp_mod
     if _weight_comp_mod is None:
-        import weight_comp
+        try:
+            import weight_comp
+        except ImportError:
+            weight_comp = False
         _weight_comp_mod = weight_comp
-    return _weight_comp_mod.compensated_delta(union)
+    if _weight_comp_mod:
+        return _weight_comp_mod.compensated_delta(union)
+    model, raw, err = model_critical(union)
+    if err or model is None:
+        raise RuntimeError(f"structural prediction unavailable: {err}")
+    return {"delta_applied": model["delta_predicted_u"],
+            "binder": "structural prediction (src/critical.py "
+                      "delta_predicted_u; generated/weight_comp.py "
+                      "not present)"}
 
 
 def build_size_master(union24, raw24, target):
