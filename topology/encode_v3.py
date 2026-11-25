@@ -1042,6 +1042,60 @@ def _heroicons_job(job):
     return out
 
 
+def _structural_critical(svg_text, scale=1.0):
+    """Critical values computed from the master's own structure.
+
+    Same mapping author.py stores (src/critical.py critical_values +
+    delta_predicted_u), so weight and optical size work for any set,
+    not only for masters with a Lucide topology.json record.
+    """
+    from author import model_critical  # lazy: author imports this module's deps
+    conv = convert_svg(svg_text)
+    paths = [scale_path(p, scale) for p in conv["paths"]]
+    union, _dropped = union_paths(paths)
+    model, _raw, err = model_critical(union)
+    return (compact_critical(model) if model else None), err
+
+
+def _dir_job(job):
+    """One icon from SVG directories: outline (+ filled) masters."""
+    name, outline_dir, filled_dir, filled_suffix, quant = job
+    local = LocalLoops()
+    out = {"name": name, "icon": None, "loops": None, "failures": [],
+           "stats": {}}
+    specs = [("outline", os.path.join(outline_dir, name + ".svg"))]
+    if filled_dir:
+        specs.append(("filled", os.path.join(
+            filled_dir, name + filled_suffix + ".svg")))
+    variants = {}
+    for key, path in specs:
+        if key != "outline" and not os.path.exists(path):
+            continue
+        try:
+            svg = _read(path)
+        except OSError as e:
+            out["failures"].append(f"{key}: cannot read SVG: {e}")
+            continue
+        master, stats, err = encode_master_from_svg_v3(svg, quant, local)
+        if err:
+            out["failures"].append(f"{key}: {err}")
+            continue
+        try:
+            crit, cerr = _structural_critical(svg)
+        except Exception as e:  # noqa: BLE001 - critical is optional
+            crit, cerr = None, str(e)
+        if cerr:
+            out["failures"].append(f"{key}: critical values: {cerr}")
+        master["critical"] = crit
+        variants[key] = master
+        out["stats"][key] = stats
+    if "outline" not in variants:
+        return out
+    out["icon"] = {"variants": variants}
+    out["loops"] = local.loops
+    return out
+
+
 def _remap_icon_loops(icon, remap):
     """Rewrite local loop indices in one icon to global indices."""
     for variant in icon.get("variants", {}).values():
@@ -1055,7 +1109,7 @@ def _remap_icon_loops(icon, remap):
             wg["loops"] = [remap[r] for r in wg["loops"]]
 
 
-def build_set_v3(set_name, quant, workers, names=None):
+def build_set_v3(set_name, quant, workers, names=None, dirs=None):
     """Encode one set into the v3 in-memory model.
 
     Returns (model, report) where model is a v2-shaped dict with
@@ -1099,6 +1153,17 @@ def build_set_v3(set_name, quant, workers, names=None):
         sources = {"outline": f"heroicons {ver} (24/outline)",
                    "filled": f"heroicons {ver} (24/solid)",
                    "solid-mini": f"heroicons {ver} (20/solid)"}
+    elif set_name == "dir":
+        outline_dir, filled_dir, filled_suffix = dirs
+        names_all = sorted(f[:-4] for f in os.listdir(outline_dir)
+                           if f.endswith(".svg"))
+        use = sorted(set(names)) if names else names_all
+        jobs = [(n, outline_dir, filled_dir, filled_suffix, quant)
+                for n in use]
+        fn = _dir_job
+        sources = {"outline": os.path.basename(os.path.normpath(outline_dir))}
+        if filled_dir:
+            sources["filled"] = os.path.basename(os.path.normpath(filled_dir))
     else:
         raise ValueError(f"unknown set {set_name}")
     print(f"[{set_name}] encoding {len(jobs)} icons (v3) "
@@ -1709,6 +1774,32 @@ def _gz(data):
     return len(gzip.compress(data, compresslevel=9))
 
 
+def encode_dir(args):
+    """--svg-dir mode: one model from SVG directories; stats beside it."""
+    names = args.names.split(",") if args.names else None
+    model, report = build_set_v3(
+        "dir", args.quant, args.workers, names,
+        dirs=(args.svg_dir, args.filled_dir, args.filled_suffix))
+    data = serialize_model(model)
+    reparsed = parse_model(data)
+    assert set(reparsed["icons"]) == set(model["icons"])
+    out_path = args.out or os.path.join(MODEL_DIR, "custom-model-v3.bin")
+    with open(out_path, "wb") as f:
+        f.write(data)
+    masters = [v for ic in model["icons"].values()
+               for v in ic["variants"].values() if "surfaces" in v]
+    with_crit = sum(1 for v in masters if v.get("critical"))
+    stats = {"icons": len(model["icons"]), "masters": len(masters),
+             "masters_with_critical": with_crit, "v3_raw": len(data),
+             "v3_gz": _gz(data), "failures": report["failures"]}
+    with open(os.path.splitext(out_path)[0] + "-stats.json", "w") as f:
+        json.dump(stats, f, indent=1, sort_keys=True)
+    print(f"  {len(model['icons'])} icons, {len(masters)} masters "
+          f"({with_crit} with critical values), raw {len(data):,} B, "
+          f"gz {_gz(data):,} B -> {out_path}", flush=True)
+    return model, stats
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sets", default="lucide",
@@ -1720,7 +1811,22 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--names", default=None,
                     help="comma-separated icon names (overrides --limit)")
+    ap.add_argument("--svg-dir", default=None,
+                    help="encode every <name>.svg in this directory as an "
+                         "outline master (any icon set), with critical "
+                         "values computed from structure")
+    ap.add_argument("--filled-dir", default=None,
+                    help="with --svg-dir: filled masters, matched by name")
+    ap.add_argument("--filled-suffix", default="",
+                    help="with --filled-dir: file-name suffix before .svg")
+    ap.add_argument("--out", default=None,
+                    help="with --svg-dir: output .bin (default "
+                         "topology/model/custom-model-v3.bin)")
     args = ap.parse_args()
+
+    if args.svg_dir:
+        encode_dir(args)
+        return
 
     all_stats = {"quant": args.quant, "sets": {}}
     for set_name in args.sets.split(","):
