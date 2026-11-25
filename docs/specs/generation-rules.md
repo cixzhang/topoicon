@@ -452,7 +452,14 @@ A **parameter vector** names the variant: style, weight, roundness, size, value 
 - **Score:** the overlap (intersection over union of the filled outlines) between the generated variant and its drawn master.
 - **Rule:** with a score ≥ `GENERATE_THRESHOLD` (0.97), the variant ships as parameters only and is generated from the base. Below that, the drawn master ships exactly (GR1: same commands and values).
 - **Build manifest:** one record per variant, `{icon, style, weight, size, source: "generated" | "drawn", score}`. Reviewers use it to see which variants a designer still owns. The packager writes it on every build.
-- **Regression test:** every shipped variant either equals its drawn master or scores at least the threshold.
+- **Structure gate:** pixel overlap hides lost detail (a closed knockout shows only as extra ink), so a variant must also keep its master's feature structure. `glyph_score.compare_features` matches bodies, holes (counters, knockouts) and dots of the same nesting depth by nearest centroid. It reports features that are missing, extra, merged or split. A variant ships generated only if overlap ≥ the threshold AND nothing is reported.
+- **Tiers, in order of preference:**
+  1. Refine the transform so the generated variant passes.
+  2. Ship a small delta on the generated output, when the structures align and the delta is under 80% of the full path's bytes.
+  3. Ship the drawn master.
+
+  The manifest records `source: anchor | generated | delta | drawn` and the `reason` (overlap or structure). The mix per build (generated / generated + delta / drawn) is the generator's progress metric.
+- **Regression test:** every shipped variant either equals its drawn master, or scores at least the threshold with a matching structure.
 - **Where it pays** (production library, 50 glyphs, exact path data, measured with the experiment's transforms): 57.3 → 54.1 KB at 2 weights and 125.3 → 102.3 KB at 5 weights. The packager measures the real numbers with the transforms the runtime uses.
 - **What remains drawn:** about 6 of 10 masters per glyph, mostly filled styles and the extreme weights. 4 of 50 glyphs need none.
 

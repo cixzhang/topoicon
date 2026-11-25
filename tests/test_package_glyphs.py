@@ -33,6 +33,7 @@ class PackageTest(unittest.TestCase):
             key = r["style"] if r["weight"] == 500 else f'{r["style"]}@{r["weight"]}'
             if r["source"] == "generated":
                 self.assertGreaterEqual(r["score"], glyph_score.GENERATE_THRESHOLD, r)
+                self.assertFalse(r.get("structure"), "a generated variant keeps the master's features")
                 self.assertNotIn(key, variants, "a generated variant ships no path")
             else:
                 src = E3.source_paths(files[(r["icon"], r["style"], r["weight"])])
@@ -45,6 +46,16 @@ class PackageTest(unittest.TestCase):
         _, records, summary = package(0.0)
         self.assertEqual(summary["drawn"], 0)
         self.assertLessEqual(summary["gz_package"], summary["gz_all_masters_exact"])
+
+    def test_a_closed_hole_is_a_structure_mismatch(self):
+        ring = '<svg><path d="M2 2H22V22H2Z M6 6V18H18V6Z"/></svg>'
+        slab = '<svg><path d="M2 2H22V22H2Z M11 11V13H13V11Z"/></svg>'
+        disc = '<svg><path d="M2 2H22V22H2Z"/></svg>'
+        self.assertTrue(glyph_score.structure_matches(glyph_score.compare_features(ring, ring)))
+        lost = glyph_score.compare_features(ring, disc)
+        self.assertEqual([k for k, _ in lost["missing"]], ["hole"])
+        # a hole that shrinks a lot but stays open is still the same structure
+        self.assertTrue(glyph_score.structure_matches(glyph_score.compare_features(ring, slab)))
 
     def test_identical_drawings_score_one(self):
         svg = open(os.path.join(FIX, "ring-500.svg")).read()
