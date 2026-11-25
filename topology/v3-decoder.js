@@ -954,7 +954,23 @@
     });
     var out = { format: parsed.format || 'topo-icon-model', version: 1,
                 grid: parsed.grid || 24, icons: icons };
-    if (parsed.sources) out.sources = parsed.sources;
+    if (parsed.sources) {
+      out.sources = parsed.sources;
+      // GR15: per-icon value axes ("axes:<icon>" -> JSON).
+      Object.keys(parsed.sources).forEach(function (key) {
+        if (key.indexOf('axes:') !== 0) return;
+        var name = key.slice(5);
+        if (!(name in icons)) return;
+        var axes = JSON.parse(parsed.sources[key]);
+        if (lazy) {
+          var get = Object.getOwnPropertyDescriptor(icons, name).get;
+          Object.defineProperty(icons, name, { enumerable: true, configurable: true,
+            get: function () { var icon = get(); icon.axes = axes; return icon; } });
+        } else {
+          icons[name].axes = axes;
+        }
+      });
+    }
     return out;
   }
 
