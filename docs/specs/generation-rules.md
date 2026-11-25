@@ -51,6 +51,22 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Exceptions / flags:** none. A transform requested by the caller
   (mirroring) wraps the master; it does not edit it.
 
+#### GR1 experiment — delta-coded exact masters (measured, not adopted)
+
+- **Idea:** store each non-anchor master as residuals against a prediction, variable-font style, instead of as a full path. Decoding is prediction plus residual, and is exact.
+- **Prediction:** segments that align with the anchor master's structure use the anchor's points, or anchor + (pole − anchor) × t between and beyond a pole master. Other segments use "no movement". It depends only on stored masters, never on the generator, so a generator change cannot invalidate stored deltas. A generator-based predictor would need a generator id and version in the file, regeneration at build time, and a CI test that every decoded master equals its source.
+- **Result on a production set** (50 icons, outline + filled; `scripts/measure_delta_masters.py`, all decoded masters equal their sources):
+
+  | Exact path data, gzip | 2 weights | 5 weights |
+  |---|---|---|
+  | Full paths (GR1 as shipped) | 30.8 KB | 73.8 KB |
+  | Delta-coded | 33.4 KB (+8%) | 80.3 KB (+9%) |
+  | Bound with a perfect prediction | 23.4 KB (−24%) | 41.1 KB (−44%) |
+
+- **Why it loses:** the production files for each weight were exported and optimized separately. Most masters do not share the anchor's segment structure: arcs become curves, segments merge, and start points move. Only 70 of 400 non-anchor masters have the same segment kinds, and 12 of 400 have a different path count, so they fall back to full paths. Misaligned segments give large residuals (p90 0.9–1.5u, worst 31u). Full relative paths already compress well because the weights sit next to each other in the stream.
+- **When to revisit:** if masters are exported point-compatible (the source family before per-weight optimization), the prediction residual for in-between weights is close to zero (median 0.02u here), and the size approaches the bound.
+- **Flags:** a master that falls back to a full path, and a master whose largest residual is more than 0.5u (a structure difference worth a look).
+
 ### GR2 — Source cleanup
 
 - **Intent / impact:** designers stop doing flatten / union / rename /

@@ -1,0 +1,10 @@
+{"comment": "Delta-coding fixture: an authored ring at three weights (and a re-spelled 600).",
+ "anchor_weight": 500, "topology": "anchors",
+ "icons": {"ring": [
+  {"style": "outline", "weight": 500, "size": 24, "file": "test/fixtures/delta/ring-500.svg"},
+  {"style": "outline", "weight": 600, "size": 24, "file": "test/fixtures/delta/ring-600.svg"},
+  {"style": "outline", "weight": 700, "size": 24, "file": "test/fixtures/delta/ring-700.svg"}],
+  "ring-respelled": [
+  {"style": "outline", "weight": 500, "size": 24, "file": "test/fixtures/delta/ring-500.svg"},
+  {"style": "outline", "weight": 600, "size": 24, "file": "test/fixtures/delta/ring-600-respelled.svg"},
+  {"style": "outline", "weight": 700, "size": 24, "file": "test/fixtures/delta/ring-700.svg"}]}}
