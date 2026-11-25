@@ -94,6 +94,20 @@ pre-rendered layer (`topology/theme-container-demo.html`).
 - Fit: style queries on custom properties are supported in Chromium and
   Safari; behavior elsewhere needs a fallback.
 
+## The callsite: `<Icon icon={data} />`
+
+Direction only, not a decided API.
+
+```tsx
+import bell from 'icons/bell.glyph';   // glyph data: masters + topology, tree-shakable
+<Icon icon={bell} />                   // or icon="bell" through the IconRegistry
+<Icon icon={bell} variant="filled" />  // the one callsite choice: a named variant
+```
+
+- `icon` accepts a registry name (string) or an imported glyph data object. A string goes through the IconRegistry. An object is imported directly, so bundlers drop unused glyphs.
+- The theme owns the axes: `--icon-weight`, `--icon-roundness`, `--icon-fill`, `--icon-size` and `--icon-secondary` (CSS custom properties). A callsite does not pass weight or roundness; that keeps the shared API small.
+- At build time, `enumerateRequests()` lists each theme's requests and the exporter pre-builds them as path strings: exact masters unchanged, generated variants reviewed. At render time the component only selects a path and sets colour (0.01 ms per icon). Morph frames run only while an icon animates.
+
 ## Recommendation
 
 **A.** It keeps the callsite to two words, gives the theme every
