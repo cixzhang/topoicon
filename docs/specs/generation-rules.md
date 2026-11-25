@@ -155,6 +155,57 @@ the rules report cite these ids. A rule is implemented when its tests in
   drawn size master that differs from the generated one by more than a
   threshold.
 
+### GR11 — Frame animation
+
+(GR10 is reserved for the roundness axis, which is in progress.)
+
+- **Intent / impact:** an icon can animate between its own states, for
+  example a bell ringing, a check drawing on, play ↔ pause, menu ↔
+  close, or a heart filling when pressed. Users see one object that
+  moves. They do not see two drawings that cross-fade, and parts do not
+  melt together. Engineers get the animation from CSS, without
+  per-frame JavaScript.
+- **Inputs:** the icon's outline master, rendered with the current theme
+  (weight, roundness, ink and wash colours); the second state's master
+  when the animation has two states; an optional centerline for a
+  draw-on.
+- **Behavior:** choose the cheapest motion that keeps every part whole:
+  - **Rigid motion** (ring, swing, menu → close): a CSS transform on
+    whole parts. The X of menu → close is the menu's own outer bars
+    rotated ±45°, so it inherits the theme.
+  - **Shape change between states** (play ↔ pause): pair each part of
+    state A with exactly one part of state B. Cut a part when one part
+    becomes two, for example play cut at the gap between the pause bars.
+    Resample each pair to the same point count with the animator's
+    alignment, and emit both states as point-compatible path data. CSS
+    then interpolates `d`.
+  - **Fill change** (outline → filled): each hole shrinks about its
+    centroid with scale √(1 − u). The hole's area is then (1 − u), so the
+    fill grows evenly over the whole tween.
+  - **Reveal** (draw-on, progress): a mask over the rendered glyph. A
+    draw-on uses a round-capped stroke-dashoffset mask along the glyph's
+    centerline, at least the stroke + 1u wide. It starts at the short arm,
+    and each arm gets its share of the time (ease-out on the long arm).
+    The centerline is given by the caller, or derived from a one-stroke
+    outline (raster skeleton, longest path, simplified, ends extended).
+    A progress value is a CSS `@property` number that drives a conic
+    mask.
+  - JavaScript runs only to build path data when the theme changes. It
+    never runs per frame.
+- **Invariants:** no part fuses or splits mid-tween (the part count is
+  constant and no two parts' loops cross); no frame has a self-crossing
+  loop; the two states' path data are point-compatible; with
+  `prefers-reduced-motion: reduce`, a two-state animation becomes a
+  cross-fade of its two static states, and a one-state motion (ring,
+  draw-on, progress) becomes a static state; a derived centerline lies
+  inside the ink, and at the end of a draw-on the mask covers all ink.
+- **Flags:** a pair with different structure that cannot be cut into
+  one-to-one parts (it falls back to a cross-fade); a hole that crosses
+  its outer while it shrinks; a draw-on glyph that is not one open stroke
+  (branched or with holes: it uses a wipe).
+- **Tests:** `test/rules/gr11-frame-animation.test.js`. Demo:
+  `topology/animated-icons-demo.html`.
+
 ## Roles vocabulary (source files)
 
 XMDS colour-codes shapes for its weight generator. The roles map one to
