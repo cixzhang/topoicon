@@ -83,7 +83,10 @@
   'use strict';
 
   var GRID = 24;
-  var DEFAULT_INK = 'currentColor';  // follows text color and forced colors
+  var DEFAULT_INK = 'currentColor';
+  // Secondary colour role (duotone parts): a CSS custom property, so a
+  // theme sets it without a render; falls back to the ink colour.
+  var DEFAULT_SECONDARY = 'var(--icon-secondary, currentColor)';  // follows text color and forced colors
   var DEFAULT_WASH = '#2563eb';
   var DEFAULT_WASH_OPACITY = 0.45;
   var DET_EPS = 1e-6;        // |det| below this: degenerate matrix, rejected
@@ -161,6 +164,7 @@
                   holes: s.holes.map(cloneLoop) };
         if (s.depth !== undefined) c.depth = s.depth;
         if (s.opacity !== undefined) c.opacity = s.opacity;
+        if (s.role !== undefined) c.role = s.role;
         return c;
       }),
       critical: master.critical || null
@@ -252,6 +256,7 @@
                   }) };
         if (s.depth !== undefined) c.depth = s.depth;
         if (s.opacity !== undefined) c.opacity = s.opacity;
+        if (s.role !== undefined) c.role = s.role;
         copyRoundTags(s, c);
         return c;
       }),
@@ -609,6 +614,7 @@
       var c = { outer: outer, holes: holes };
       if (s.depth !== undefined) c.depth = s.depth;
       if (s.opacity !== undefined) c.opacity = s.opacity;
+        if (s.role !== undefined) c.role = s.role;
       out.surfaces.push(c);
     }
     return { master: out };
@@ -1221,6 +1227,7 @@
       var c = { outer: s.outer, holes: holes };
       if (s.depth !== undefined) c.depth = s.depth;
       if (s.opacity !== undefined) c.opacity = s.opacity;
+        if (s.role !== undefined) c.role = s.role;
       surfaces.push(c);
     });
     return { master: { surfaces: surfaces, critical: critical }, dead: dead,
@@ -1248,6 +1255,7 @@
                   }) };
         if (s.depth !== undefined) c.depth = s.depth;
         if (s.opacity !== undefined) c.opacity = s.opacity;
+        if (s.role !== undefined) c.role = s.role;
         return c;
       }),
       critical: master.critical || null
@@ -1363,7 +1371,7 @@
     return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   }
 
-  function emitPaths(master, ink, wash, washOpacity, washLoops) {
+  function emitPaths(master, ink, wash, washOpacity, washLoops, secondary) {
     // Returns the inner <path> elements: wash under, ink over.
     var paths = [];
     if (washLoops && washLoops.length) {
@@ -1373,23 +1381,28 @@
           + '" fill-opacity="' + washOpacity + '" fill-rule="nonzero"/>');
       }
     }
-    // Group ink surfaces by opacity (animator frames only; normal
-    // masters have no opacity field, so everything lands in one path).
-    var groups = {}; // opacity string -> loops
+    // Group ink surfaces by colour role and opacity (opacity: animator
+    // frames only). Role "secondary" paints with the secondary colour;
+    // every other surface paints with ink, so a master without roles
+    // emits one path as before.
+    var groups = {}; // role|opacity -> loops
     var order = [];
     master.surfaces.forEach(function (s) {
       var op = (s.opacity === undefined) ? 1 : s.opacity;
-      var key = String(op);
+      var role = s.role === 'secondary' ? 'secondary' : 'primary';
+      var key = role + '|' + op;
       if (!groups[key]) { groups[key] = []; order.push(key); }
       groups[key].push(s.outer);
       s.holes.forEach(function (h) { groups[key].push(h); });
     });
+    order.sort(function (a, b) { return (a < b) ? -1 : (a > b) ? 1 : 0; });
     order.forEach(function (key) {
       var d = loopsToD(groups[key]);
       if (!d) return;
-      var op = parseFloat(key);
+      var role = key.split('|')[0], op = parseFloat(key.split('|')[1]);
       var extra = (op === 1) ? '' : ' fill-opacity="' + op + '"';
-      paths.push('<path d="' + d + '" fill="' + escAttr(ink) + '"'
+      var fill = role === 'secondary' ? secondary : ink;
+      paths.push('<path d="' + d + '" fill="' + escAttr(fill) + '"'
         + extra + ' fill-rule="evenodd"/>');
     });
     return paths.join('');
@@ -1454,6 +1467,8 @@
    *   tagged round: false or role 'protected' never change.
    * @param {Object} [opts.colors] - {ink, wash, washOpacity}.
    *   Defaults: ink 'currentColor', wash '#2563eb', washOpacity 0.45.
+   *   colors.secondary paints surfaces whose role is "secondary"
+   *   (default: var(--icon-secondary, currentColor)).
    * @param {string} [opts.title] - accessible name. With a title the
    *   svg gets role="img" and a <title>; without one it is decorative
    *   and gets aria-hidden="true" focusable="false".
@@ -1492,8 +1507,10 @@
                        requestedVariant, weight) {
     var colors = opts.colors || {};
     var ink = colors.ink || DEFAULT_INK;
+    var secondary = colors.secondary || DEFAULT_SECONDARY;
     var paths = master.exact.map(function (p) {
-      return '<path d="' + escAttr(p.d) + '" fill="' + escAttr(ink) + '"'
+      var fill = p.role === 'secondary' ? secondary : ink;
+      return '<path d="' + escAttr(p.d) + '" fill="' + escAttr(fill) + '"'
         + (p.rule === 'evenodd' ? ' fill-rule="evenodd"' : '') + '/>';
     }).join('');
     var m = opts.transform;
@@ -1848,8 +1865,9 @@
       warnings.push('no surfaces left after opsz at size ' + size
         + 'px; emitting an empty icon');
     }
+    var secondary = colors.secondary || DEFAULT_SECONDARY;
     var inner = emitPaths(master, ink, wash, washOpacity,
-      variant === 'duotone' ? washLoops : []);
+      variant === 'duotone' ? washLoops : [], secondary);
     var svg = svgOpen(size, opts) + inner + '</svg>';
 
     var holes = 0;
