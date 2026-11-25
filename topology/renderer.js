@@ -548,45 +548,12 @@
     return false;
   }
 
-  // A dot is a small, compact, hole-free surface (a period, a status
-  // dot, a calendar day). Designers keep detail dots the same size at
-  // every weight (XMDS marks them "protected" in its weight generator),
-  // so a weight change leaves them unchanged. In an icon made only of
-  // dots (an ellipsis, a grip) the dots are the body, so they offset.
-  var DOT_MAX_U = 3.2;
-  var DOT_MIN_FILL = 0.6;   // ink area / inscribed-ellipse area
-
-  function isDot(surface) {
-    if (surface.holes.length) return false;
-    var pts = surface.outer;
-    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (var i = 0; i < pts.length; i++) {
-      if (pts[i][0] < x0) x0 = pts[i][0];
-      if (pts[i][0] > x1) x1 = pts[i][0];
-      if (pts[i][1] < y0) y0 = pts[i][1];
-      if (pts[i][1] > y1) y1 = pts[i][1];
-    }
-    var w = x1 - x0, h = y1 - y0;
-    if (Math.max(w, h) > DOT_MAX_U) return false;
-    return loopArea(pts) >= DOT_MIN_FILL * (Math.PI / 4) * w * h;
-  }
-
-  function offsetMaster(master, delta, protectDots) {
-    // Offset every loop; outer loops +delta, hole loops -delta. Dots
-    // keep their size unless protectDots is false.
+  function offsetMaster(master, delta) {
+    // Offset every loop; outer loops +delta, hole loops -delta.
     // Returns {master} or {master: null, reason}.
     var out = { surfaces: [], critical: master.critical || null };
-    var dots = master.surfaces.map(isDot);
-    var hasBody = dots.indexOf(false) >= 0;
     for (var si = 0; si < master.surfaces.length; si++) {
       var s = master.surfaces[si];
-      if (protectDots !== false && hasBody && dots[si]) {
-        var kept = { outer: s.outer.slice(), holes: [] };
-        if (s.depth !== undefined) kept.depth = s.depth;
-        if (s.opacity !== undefined) kept.opacity = s.opacity;
-        out.surfaces.push(kept);
-        continue;
-      }
       var outer = offsetLoop(s.outer, delta);
       if (!outer) {
         return { master: null,
@@ -895,8 +862,6 @@
    * @param {number[]} [opts.transform] - affine matrix [a,b,c,d,e,f]
    *   (SVG convention), applied after weight/size. Degenerate matrices
    *   (|det| < 1e-6) throw RangeError.
-   * @param {boolean} [opts.protectDots=true] - keep dots (small,
-   *   compact, hole-free surfaces) the same size when weight changes.
    * @param {Object} [opts.colors] - {ink, wash, washOpacity}.
    *   Defaults: ink 'currentColor', wash '#2563eb', washOpacity 0.45.
    * @param {string} [opts.title] - accessible name. With a title the
@@ -922,73 +887,6 @@
   function escapeText(text) {
     return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
       .replace(/>/g, '&gt;');
-  }
-
-  function svgOpen(size, opts) {
-    var a11y = (typeof opts.title === 'string' && opts.title)
-      ? ' role="img">' + '<title>' + escapeText(opts.title) + '</title>'
-      : ' aria-hidden="true" focusable="false">';
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"'
-      + ' width="' + size + '" height="' + size + '"' + a11y;
-  }
-
-  function exactResult(master, size, opts, warnings, variant,
-                       requestedVariant, weight) {
-    var colors = opts.colors || {};
-    var ink = colors.ink || DEFAULT_INK;
-    var paths = master.exact.map(function (p) {
-      return '<path d="' + escAttr(p.d) + '" fill="' + escAttr(ink) + '"'
-        + (p.rule === 'evenodd' ? ' fill-rule="evenodd"' : '') + '/>';
-    }).join('');
-    var m = opts.transform;
-    if (m) {
-      if (Math.abs(m[0] * m[3] - m[1] * m[2]) < DET_EPS) {
-        throw new RangeError('degenerate transform matrix (|det| < 1e-6)');
-      }
-      paths = '<g transform="matrix(' + m.join(' ') + ')">' + paths + '</g>';
-    }
-    return {
-      svg: svgOpen(size, opts) + paths + '</svg>',
-      exact: true, warnings: warnings, variant: variant,
-      requestedVariant: requestedVariant, size: size, weight: weight,
-      delta: 0, deltaRequested: 0, deltaCapped: false, capReason: null,
-      deadFeatures: [], surfaces: master.surfaces.length,
-      holes: master.surfaces.reduce(function (n, s) { return n + s.holes.length; }, 0)
-    };
-  }
-
-  // Pick the variant for a request (GR1, GR4): the exact master at that
-  // coordinate when one exists, else the nearest master in weight of the
-  // same style that has topology, with the weight offset (in u) that
-  // reaches the requested weight. strokeForWeight(w) gives the stroke in
-  // 24u units (default: 2.0u at 500, 0.25u per 100).
-  function resolveMaster(icon, request, strokeForWeight) {
-    var style = request.style || 'outline';
-    var weight = request.weight || 500;
-    var size = request.size || GRID;
-    var stroke = strokeForWeight || function (w) { return 2 + (w - 500) * 0.0025; };
-    var variants = icon.variants || icon;
-    var best = null;
-    Object.keys(variants).forEach(function (key) {
-      var v = variants[key];
-      if (!v || !Array.isArray(v.surfaces)) return;
-      if (key !== style && key.split(/[@/]/)[0] !== style) return;
-      var ax = v.axes || {};
-      var w = ax.weight || 500, s = ax.size || GRID;
-      if (w === weight && s === size) {
-        best = { variant: key, weight: 0, exact: !!v.exact, d: -1 };
-        return;
-      }
-      if (!v.surfaces.length) return;              // exact-only: cannot generate
-      var dist = Math.abs(w - weight) + Math.abs(s - size) * 10;
-      if (!best || (best.d >= 0 && dist < best.d)) {
-        best = { variant: key, weight: (stroke(weight) - stroke(w)) / 2,
-                 exact: false, d: dist };
-      }
-    });
-    if (!best) return { variant: 'outline', weight: 0, exact: false };
-    delete best.d;
-    return best;
   }
 
   function SVGIcon(opts) {
@@ -1064,20 +962,6 @@
     if (!master || !Array.isArray(master.surfaces)) {
       throw new Error('icon has no usable outline master to render');
     }
-    // (a') GR1: a master stored exactly renders its source path data
-    // unchanged at its own coordinate (no weight change, its own size).
-    if (!coloring && master.exact && master.exact.length) {
-      var ownSize = !master.axes || !master.axes.size || master.axes.size === size;
-      var canGenerate = master.surfaces.length > 0;
-      if ((weight === 0 && ownSize) || !canGenerate) {
-        if (!canGenerate && (weight !== 0 || !ownSize)) {
-          warnings.push('master has exact data but no topology; rendered '
-            + 'unchanged (resolve the request to an anchor master to generate)');
-        }
-        return exactResult(master, size, opts, warnings, variant,
-                           requestedVariant, weight);
-      }
-    }
     // Loop table for v2 (optimized) icons: opts.model wins, else
     // opts.loops + opts.quant. v1 icons ignore all three. decodeMaster
     // also clones, so the model data is never mutated.
@@ -1142,7 +1026,7 @@
         var lastReason = null;
         var baseArea = inkArea(master);
         for (var tries = 0; tries < 7 && applied === null; tries++) {
-          var res = offsetMaster(master, attempt, opts.protectDots);
+          var res = offsetMaster(master, attempt);
           if (res.master) {
             // Erosion guard: a negative delta that annihilates most of
             // the ink (a 2u Lucide band erodes to nothing at -1u) is a
@@ -1260,7 +1144,12 @@
     }
     var inner = emitPaths(master, ink, wash, washOpacity,
       variant === 'duotone' ? washLoops : []);
-    var svg = svgOpen(size, opts) + inner + '</svg>';
+    var a11y = (typeof opts.title === 'string' && opts.title)
+      ? ' role="img">' + '<title>' + escapeText(opts.title) + '</title>'
+      : ' aria-hidden="true" focusable="false">';
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"'
+      + ' width="' + size + '" height="' + size + '"' + a11y + inner
+      + '</svg>';
 
     var holes = 0;
     master.surfaces.forEach(function (s) { holes += s.holes.length; });
@@ -1287,7 +1176,6 @@
 
   var api = {
     SVGIcon: SVGIcon,
-    resolveMaster: resolveMaster,
     // Format v2 decoding (v1 input passes through unchanged):
     decodeModel: decodeModel,
     decodeIcon: decodeIcon,
@@ -1298,7 +1186,6 @@
     // Internals exposed for QA / validation (not part of the public API):
     _offsetLoop: offsetLoop,
     _offsetMaster: offsetMaster,
-    _isDot: isDot,
     _loopSelfIntersects: loopSelfIntersects,
     _signedArea: signedArea,
     _loopArea: loopArea,

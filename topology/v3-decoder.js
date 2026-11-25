@@ -38,8 +38,6 @@
 
   var MAGIC = [0x54, 0x50, 0x4F, 0x33]; // "TPO3"
   var VERSION = 3;
-  var VERSION_EXACT = 4;   // v3 + per-master exact path data and axes (GR1)
-  var COMMANDS = 'MmLlHhVvCcSsQqTtAaZz';
   var FLAG_SUBSET = 1;
   var FLATTEN_TOL = 0.05;  // encoder's flatten tolerance, SVG units
   var CORNER_DEG = 30;     // corner threshold for the resample
@@ -206,40 +204,7 @@
     return { n: n, start: start, segments: segments };
   }
 
-  // Exact path data: see topology/exact_path.py for the token stream.
-  function formatNumber(mantissa, decimals) {
-    var neg = mantissa < 0;
-    var digits = String(Math.abs(mantissa));
-    while (digits.length < decimals + 1) digits = '0' + digits;
-    var text;
-    if (decimals) {
-      var whole = digits.slice(0, digits.length - decimals).replace(/^0+/, '');
-      text = (whole || '0') + '.' + digits.slice(digits.length - decimals);
-    } else {
-      text = digits;
-    }
-    return (neg ? '-' : '') + text;
-  }
-
-  function readExactPath(r) {
-    var count = r.uvarint();
-    if (count === 0) return r.string();
-    var parts = [];
-    for (var t = 0; t < count - 1; t++) {
-      var cmd = COMMANDS.charAt(r.uvarint());
-      var n = r.uvarint();
-      var nums = [];
-      for (var k = 0; k < n; k++) {
-        var v = r.svarint();
-        var dec = ((v % 8) + 8) % 8;
-        nums.push(formatNumber((v - dec) / 8, dec));
-      }
-      parts.push(cmd + nums.join(' '));
-    }
-    return parts.join('');
-  }
-
-  function readMaster(r, strings, version) {
+  function readMaster(r, strings) {
     var surfaces = [];
     var nSurfaces = r.uvarint();
     for (var i = 0; i < nSurfaces; i++) {
@@ -271,23 +236,7 @@
         critical.deaths.push([kind, surface, hole, sizePx]);
       }
     }
-    var master = { surfaces: surfaces, critical: critical };
-    if (version >= VERSION_EXACT) {
-      var ext = r.u8();
-      if (ext & 1) {
-        var nPaths = r.uvarint();
-        master.exact = [];
-        for (var e = 0; e < nPaths; e++) {
-          var rule = r.u8() ? 'evenodd' : 'nonzero';
-          master.exact.push({ rule: rule, d: readExactPath(r) });
-        }
-      }
-      if (ext & 2) {
-        var weight = r.uvarint(), size = r.uvarint();
-        master.axes = { weight: weight || null, size: size || null };
-      }
-    }
-    return master;
+    return { surfaces: surfaces, critical: critical };
   }
 
   function readColoring(r, strings, variants) {
@@ -333,7 +282,7 @@
       if (magic[i] !== MAGIC[i]) throw new Error('not a v3 model (bad magic)');
     }
     var version = r.uvarint();
-    if (version !== VERSION && version !== VERSION_EXACT) {
+    if (version !== VERSION) {
       throw new Error('unsupported v3 version ' + version);
     }
     var grid = r.uvarint();
@@ -373,7 +322,7 @@
       for (var v = 0; v < nVariants; v++) {
         var vname = strings[r.uvarint()];
         var kind = r.u8();
-        if (kind === 0) variants[vname] = readMaster(r, strings, version);
+        if (kind === 0) variants[vname] = readMaster(r, strings);
         else if (kind === 1) {
           variants[vname] = readColoring(r, strings, variants);
         } else throw new Error('unknown variant kind ' + kind);
@@ -880,9 +829,7 @@
                  }),
                  depth: s.depth };
       }),
-      critical: expandCritical(master.critical || null),
-      exact: master.exact,
-      axes: master.axes
+      critical: expandCritical(master.critical || null)
     };
   }
 
@@ -960,8 +907,7 @@
     _resampleClosedCornersWith: resampleClosedCornersWith,
     _allocateIntervals: allocateIntervals,
     _topCenterStart: topCenterStart,
-    _expandCritical: expandCritical,
-    _formatNumber: formatNumber
+    _expandCritical: expandCritical
   };
 
   if (typeof module !== 'undefined' && module.exports) {

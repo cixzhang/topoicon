@@ -159,7 +159,6 @@ Usage:
 Output: topology/model/<set>-model-v3.bin (+ size-v3-encode.json stats)
 """
 import argparse
-import re
 import gzip
 import json
 import math
@@ -182,7 +181,6 @@ from encode_model import (  # noqa: E402
     heroicons_inventory, lucide_inventory, phosphor_inventory,
     phosphor_wash_mode, resample_loop, scale_path)
 from optimize_model import compact_critical  # noqa: E402
-import exact_path  # noqa: E402
 from topology import _flatten_cubic, _flatten_quad  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -191,7 +189,6 @@ MODEL_DIR = os.path.join(TOPO_DIR, "model")
 
 MAGIC = b"TPO3"
 VERSION = 3
-VERSION_EXACT = 4   # v3 + per-master exact path data and axes
 FLAG_SUBSET = 1
 
 BINDING = ["gap", "hole", "none", "notch"]
@@ -1306,7 +1303,7 @@ def _write_loop(w, loop):
             px, py = x, y
 
 
-def _write_master(w, master, str_index, version=VERSION):
+def _write_master(w, master, str_index):
     surfaces = master["surfaces"]
     w.uvarint(len(surfaces))
     for s in surfaces:
@@ -1315,27 +1312,7 @@ def _write_master(w, master, str_index, version=VERSION):
         for h in s["holes"]:
             w.uvarint(h)
         w.uvarint(s.get("depth", 0))
-    _write_critical(w, master.get("critical"), str_index)
-    if version >= VERSION_EXACT:
-        _write_master_ext(w, master)
-
-
-def _write_master_ext(w, master):
-    """v4: exact source path data (GR1) and the master's axes."""
-    exact = master.get("exact")
-    axes = master.get("axes")
-    w.u8((1 if exact else 0) | (2 if axes else 0))
-    if exact:
-        w.uvarint(len(exact))
-        for p in exact:
-            w.u8(1 if p.get("rule") == "evenodd" else 0)
-            exact_path.encode_path(w, p["d"])
-    if axes:
-        w.uvarint(axes.get("weight") or 0)
-        w.uvarint(axes.get("size") or 0)
-
-
-def _write_critical(w, crit, str_index):
+    crit = master.get("critical")
     if crit is None:
         w.u8(0)
         return
@@ -1420,15 +1397,6 @@ def _write_coloring(w, coloring, icon, str_index):
         w.uvarint(int(round(lxr * 10000)))
 
 
-def model_version(model):
-    """4 when any master carries exact path data or axes, else 3."""
-    for icon in model["icons"].values():
-        for v in icon["variants"].values():
-            if isinstance(v, dict) and (v.get("exact") or v.get("axes")):
-                return VERSION_EXACT
-    return VERSION
-
-
 def serialize_model(model, subset=None):
     """A v3 in-memory model (build_set_v3 / parse_model shape) -> bytes.
 
@@ -1440,9 +1408,8 @@ def serialize_model(model, subset=None):
     """
     table, str_index = _collect_strings(model, subset)
     w = Writer()
-    version = model_version(model)
     w.raw(MAGIC)
-    w.uvarint(version)
+    w.uvarint(VERSION)
     w.uvarint(model.get("grid", 24))
     w.uvarint(model.get("quant", 10))
     w.uvarint(FLAG_SUBSET if subset else 0)
@@ -1482,7 +1449,7 @@ def serialize_model(model, subset=None):
             w.uvarint(str_index[vname])
             if "surfaces" in v:
                 w.u8(0)
-                _write_master(w, v, str_index, version)
+                _write_master(w, v, str_index)
             else:
                 w.u8(1)
                 _write_coloring(w, v, icon, str_index)
@@ -1529,7 +1496,7 @@ def _read_loop(r):
     return (n, (start, segments))
 
 
-def _read_master(r, strings, version=VERSION):
+def _read_master(r, strings):
     surfaces = []
     for _ in range(r.uvarint()):
         outer = r.uvarint()
@@ -1559,17 +1526,7 @@ def _read_master(r, strings, version=VERSION):
             deaths.append([kind, surface, hole, size_px])
         crit["deaths"] = deaths
         critical = crit
-    master = {"surfaces": surfaces, "critical": critical}
-    if version >= VERSION_EXACT:
-        ext = r.u8()
-        if ext & 1:
-            master["exact"] = [{"rule": "evenodd" if r.u8() else "nonzero",
-                                "d": exact_path.decode_path(r)}
-                               for _ in range(r.uvarint())]
-        if ext & 2:
-            weight, size = r.uvarint(), r.uvarint()
-            master["axes"] = {"weight": weight or None, "size": size or None}
-    return master
+    return {"surfaces": surfaces, "critical": critical}
 
 
 def _read_coloring(r, strings, icon_variants):
@@ -1610,7 +1567,7 @@ def parse_model(data):
     if r.raw(4) != MAGIC:
         raise ValueError("not a v3 model (bad magic)")
     version = r.uvarint()
-    if version not in (VERSION, VERSION_EXACT):
+    if version != VERSION:
         raise ValueError(f"unsupported v3 version {version}")
     grid = r.uvarint()
     quant = r.uvarint()
@@ -1639,7 +1596,7 @@ def parse_model(data):
             vname = strings[r.uvarint()]
             kind = r.u8()
             if kind == 0:
-                variants[vname] = _read_master(r, strings, version)
+                variants[vname] = _read_master(r, strings)
             elif kind == 1:
                 variants[vname] = _read_coloring(r, strings, variants)
             else:
@@ -1647,7 +1604,7 @@ def parse_model(data):
         icons[name] = {"variants": variants}
     if not r.eof():
         raise ValueError(f"trailing {r.remaining()} bytes after v3 model")
-    model = {"format": "topo-icon-model", "version": 3, "file_version": version, "grid": grid,
+    model = {"format": "topo-icon-model", "version": 3, "grid": grid,
              "quant": quant, "sources": sources, "loops": loops,
              "icons": icons}
     if subset is not None:
@@ -1817,109 +1774,6 @@ def _gz(data):
     return len(gzip.compress(data, compresslevel=9))
 
 
-def source_paths(path):
-    """Exact path data of one source file: [{rule, d}] in paint order.
-
-    Reads an SVG file (<path d fill-rule>) or a generated icon module
-    (.js, JSX attributes d / fillRule). Geometry inside defs, clipPath or
-    mask is skipped (GR2). Shapes other than <path> are not exact-stored:
-    a file with them raises, so it is converted instead of copied.
-    """
-    text = open(path).read()
-    text = re.sub(r"<(defs|clipPath|mask)\b.*?</\1>", "", text, flags=re.S)
-    if path.endswith(".js"):
-        body = text[text.index("<svg"):text.index("</svg>")]
-    else:
-        body = text
-    if re.search(r"<(circle|rect|ellipse|line|polyline|polygon|use)\b", body):
-        raise ValueError(f"{path}: non-path shapes; exact storage needs <path> only")
-    out = []
-    for m in re.finditer(r"<path\b(.*?)/?>", body, re.S):
-        attrs = m.group(1)
-        d = re.search(r"\bd=\"([^\"]+)\"", attrs)
-        if not d:
-            continue
-        evenodd = re.search(r"(fill-rule|fillRule)=\"evenodd\"", attrs)
-        out.append({"rule": "evenodd" if evenodd else "nonzero", "d": d.group(1)})
-    if not out:
-        raise ValueError(f"{path}: no path data")
-    return out
-
-
-def master_key(style, weight, size, anchor_weight, base_size=24):
-    """Variant key for a master: the anchor is the bare style name."""
-    key = style
-    if weight != anchor_weight:
-        key += f"@{weight}"
-    if size != base_size:
-        key += f"/{size}"
-    return key
-
-
-def encode_masters(args):
-    """--masters mode: every authored master stored exactly (GR1).
-
-    Manifest: {"anchor_weight": 500, "topology": "anchors" | "all",
-               "icons": {name: [{"style", "weight", "size", "file"}, ...]}}
-    Every master keeps its source path data. Topology (for generation and
-    morphing) is stored for the anchor masters, or for all masters.
-    """
-    import re as _re  # noqa: F401  (source_paths uses the module re)
-    man = json.load(open(args.masters))
-    anchor_weight = man.get("anchor_weight", 500)
-    topo_all = man.get("topology", "anchors") == "all"
-    table, index, icons, failures = [], {}, {}, {}
-    for name in sorted(man["icons"]):
-        local = LocalLoops()
-        variants = {}
-        for m in man["icons"][name]:
-            key = master_key(m["style"], m["weight"], m["size"], anchor_weight)
-            master = {"surfaces": [], "critical": None}
-            if topo_all or (m["weight"] == anchor_weight and m["size"] == 24):
-                svg = m.get("svg") or m["file"]
-                text = open(svg).read()
-                enc, _stats, err = encode_master_from_svg_v3(text, args.quant, local, 24.0 / m["size"])
-                if err:
-                    failures.setdefault(name, []).append(f"{key}: {err}")
-                else:
-                    master = enc
-                    try:
-                        master["critical"], _ = _structural_critical(text, 24.0 / m["size"])
-                    except Exception as e:  # noqa: BLE001
-                        failures.setdefault(name, []).append(f"{key}: critical: {e}")
-            master["exact"] = source_paths(m["file"])
-            master["axes"] = {"weight": m["weight"], "size": m["size"]}
-            variants[key] = master
-        remap = {}
-        for li, loop in enumerate(local.loops):
-            gi = index.get(loop)
-            if gi is None:
-                gi = len(table)
-                index[loop] = gi
-                table.append(loop)
-            remap[li] = gi
-        icon = {"variants": variants}
-        _remap_icon_loops(icon, remap)
-        icons[name] = icon
-    model = {"format": "topo-icon-model", "version": 3, "grid": 24,
-             "quant": args.quant, "sources": {"masters": os.path.basename(args.masters)},
-             "loops": table, "icons": icons}
-    data = serialize_model(model)
-    back = parse_model(data)
-    for name, icon in icons.items():
-        for key, v in icon["variants"].items():
-            assert back["icons"][name]["variants"][key]["exact"] == [
-                {"rule": p["rule"], "d": exact_path.detokenize(exact_path.tokenize(p["d"]))}
-                for p in v["exact"]], f"{name}/{key} exact round trip"
-    out_path = args.out or os.path.join(MODEL_DIR, "masters-model-v4.bin")
-    with open(out_path, "wb") as f:
-        f.write(data)
-    n = sum(len(ic["variants"]) for ic in icons.values())
-    print(f"  {len(icons)} icons, {n} exact masters, raw {len(data):,} B, "
-          f"gz {_gz(data):,} B -> {out_path}; failures: {len(failures)}", flush=True)
-    return model
-
-
 def encode_dir(args):
     """--svg-dir mode: one model from SVG directories; stats beside it."""
     names = args.names.split(",") if args.names else None
@@ -1968,13 +1822,8 @@ def main():
     ap.add_argument("--out", default=None,
                     help="with --svg-dir: output .bin (default "
                          "topology/model/custom-model-v3.bin)")
-    ap.add_argument("--masters", default=None,
-                    help="manifest JSON of authored masters, stored exactly (GR1)")
     args = ap.parse_args()
 
-    if args.masters:
-        encode_masters(args)
-        return
     if args.svg_dir:
         encode_dir(args)
         return
