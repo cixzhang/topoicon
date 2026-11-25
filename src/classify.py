@@ -51,6 +51,20 @@ def effective(el, root_attrs, prop, default):
     return default
 
 
+NON_RENDERED = {"defs", "clipPath", "mask", "symbol", "pattern", "marker"}
+
+
+def rendered_elements(root):
+    """Yield root and its descendants, skipping non-rendered containers."""
+    stack = [root]
+    while stack:
+        el = stack.pop()
+        if local(el.tag) in NON_RENDERED:
+            continue
+        yield el
+        stack.extend(reversed(list(el)))
+
+
 def classify_file(path):
     try:
         tree = ET.parse(path)
@@ -61,7 +75,7 @@ def classify_file(path):
     counts = Counter()
     tags = Counter()
     fill_rules = Counter()
-    for el in root.iter():
+    for el in rendered_elements(root):
         t = local(el.tag)
         if t not in DRAWABLES:
             continue
