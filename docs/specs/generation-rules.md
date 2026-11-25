@@ -172,11 +172,12 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Behavior:** sharp = authored anchor; round = generated.
   - **`ρ` equal to an anchor's value:** that anchor renders exactly
     (GR1).
-  - **Between two anchors:** when the two masters have the same structure
-    (surface count and holes per surface), their loops are paired and
-    aligned as the animator pairs them, and blended at
-    `t = (ρ − r_lo) / (r_hi − r_lo)`. Otherwise the nearer anchor renders
-    unchanged (snap). A sharp shape is never synthesized.
+  - **Between two anchors:** blend at `t = (ρ − r_lo) / (r_hi − r_lo)`.
+    Point-compatible masters (same surfaces, holes and point counts,
+    loop for loop, as font masters are drawn) blend point to point.
+    Masters with the same structure but different points are paired and
+    aligned as the animator pairs them. Otherwise the nearer anchor
+    renders unchanged (snap). A sharp shape is never synthesized.
   - **Below `ρ0` with no sharp anchor:** the as-drawn master renders
     unchanged, with the flag "needs an authored sharp master".
   - **Above `ρ0` (rounder):** runs after weight and before size and the

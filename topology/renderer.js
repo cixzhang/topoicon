@@ -655,9 +655,10 @@
   // nothing.
   //   - Sharper: authored anchors only. A designer draws a sharp master
   //     (master.anchors[i], axes {roundness: 0}); it renders exactly at
-  //     its value. Between two anchors, the renderer blends their loops
-  //     with the animator's pairing when the masters have the same
-  //     structure, else it snaps to the nearer anchor. Without a sharp
+  //     its value. Between two anchors, the renderer blends their loops:
+  //     point to point when the masters are point-compatible, else with
+  //     the animator's pairing when they have the same structure, else
+  //     it snaps to the nearer anchor. Without a sharp
   //     anchor the as-drawn master renders unchanged, with a flag.
   //     Nothing is generated on this side.
   //   - Rounder: generated. A hard corner (an isolated vertex that
@@ -1103,6 +1104,34 @@
     return _animator;
   }
 
+  function pointCompatible(a, b) {
+    // Same surfaces, holes and point counts, loop for loop: the masters
+    // were drawn as a compatible pair (as font masters are), so points
+    // blend index to index with no alignment search.
+    if (a.surfaces.length !== b.surfaces.length) return false;
+    for (var i = 0; i < a.surfaces.length; i++) {
+      var sa = a.surfaces[i], sb = b.surfaces[i];
+      if (sa.outer.length !== sb.outer.length || sa.holes.length !== sb.holes.length) return false;
+      for (var h = 0; h < sa.holes.length; h++) {
+        if (sa.holes[h].length !== sb.holes[h].length) return false;
+      }
+    }
+    return true;
+  }
+
+  function lerpMaster(a, b, t) {
+    function lerp(la, lb) {
+      return la.map(function (p, k) {
+        return [p[0] + (lb[k][0] - p[0]) * t, p[1] + (lb[k][1] - p[1]) * t];
+      });
+    }
+    return { surfaces: a.surfaces.map(function (sa, i) {
+      var sb = b.surfaces[i];
+      return { outer: lerp(sa.outer, sb.outer),
+               holes: sa.holes.map(function (h, k) { return lerp(h, sb.holes[k]); }) };
+    }) };
+  }
+
   function sharpAnchorFor(master, roundness) {
     // The master for a request below the authored roundness.
     // Returns {master, mode, flag}: mode 'anchor' (exact), 'blend',
@@ -1126,8 +1155,9 @@
     var rLo = authoredRoundness(lo), rHi = authoredRoundness(hi);
     var t = (roundness - rLo) / (rHi - rLo);
     var anim = resolveAnimator();
-    if (anim && anim.sameSignature(lo, hi)) {
-      var frame = anim.morphFrame(lo, hi, t);
+    var frame = pointCompatible(lo, hi) ? lerpMaster(lo, hi, t)
+      : (anim && anim.sameSignature(lo, hi)) ? anim.morphFrame(lo, hi, t) : null;
+    if (frame) {
       // Blend frames keep the caps of the nearer anchor; its death
       // schedule indexes its own loops, so it is left out.
       var near = t < 0.5 ? lo : hi;

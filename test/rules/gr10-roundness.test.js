@@ -88,6 +88,18 @@ test('GR10: with no sharp master the sharp side changes nothing and flags it', (
   assert.equal(R.sharpFeatures(svgMaster('rounded-square-sharp.svg')), 0, 'square corners do not');
 });
 
+test('GR10: same structure with different points blends through the animator pairing', () => {
+  const drawn = svgMaster('rounded-square.svg');
+  const sharp = Object.assign(svgMaster('rounded-square-sharp.svg'), {axes: {roundness: 0}});
+  const o = sharp.surfaces[0].outer;
+  o.splice(5, 0, [(o[4][0] + o[5][0]) / 2, (o[4][1] + o[5][1]) / 2]); // one extra point
+  drawn.anchors = [sharp];
+  const out = H.render(icon(drawn), {roundness: 0.25});
+  assert.equal(out.roundMode, 'blend');
+  assert.equal(out.surfaces, 1); assert.equal(out.holes, 1);
+  assert.equal(out.roundFlag, null);
+});
+
 test('GR10: masters of different structure snap to the nearer anchor', () => {
   const drawn = svgMaster('rounded-square.svg');
   const solid = {critical: null, axes: {roundness: 0}, surfaces: [{outer: svgMaster('rounded-square-sharp.svg').surfaces[0].outer, holes: []}]};
