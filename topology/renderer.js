@@ -717,9 +717,39 @@
     });
   }
 
-  function fmt(n) {
-    var r = Math.round(n * 100) / 100;
-    return (r === 0 ? 0 : r).toString();
+  // Path data is written in hundredths of a unit, the same 0.01u grid as
+  // before, but as relative moves with implicit command repetition and
+  // without redundant separators. The browser reconstructs the same
+  // 0.01u points; its float accumulation along a loop can move an
+  // anti-aliased edge pixel by a few levels, never the geometry.
+  function hundredths(n) {
+    var r = Math.round(n * 100);
+    return r === 0 ? 0 : r;
+  }
+
+  function num(h, prev) {
+    // h: integer hundredths. Returns the shortest decimal text and
+    // whether it needs a separator after prev (a sign or a leading
+    // dot after a fraction acts as one).
+    var neg = h < 0;
+    var a = Math.abs(h);
+    var whole = Math.floor(a / 100);
+    var frac = a % 100;
+    var t = whole ? String(whole) : '';
+    if (frac) t += '.' + (frac < 10 ? '0' + frac : String(frac)).replace(/0$/, '');
+    if (!t) t = '0';
+    if (neg) return '-' + t;
+    if (prev === null) return t;
+    var startsDot = t.charAt(0) === '.';
+    if (startsDot && prev.indexOf('.') >= 0) return t;
+    return ' ' + t;
+  }
+
+  function pair(x, y, state) {
+    var sx = num(x, state.last);
+    var sy = num(y, sx);
+    state.last = sy;
+    return sx + sy;
   }
 
   function loopsToD(loops) {
@@ -728,13 +758,27 @@
       var pts = loops[i];
       if (!pts || pts.length < 3) continue;
       if (loopArea(pts) < DEG_AREA) continue; // degenerate: skip silently
-      var d = 'M' + fmt(pts[0][0]) + ',' + fmt(pts[0][1]);
-      for (var j = 1; j < pts.length; j++) {
-        d += 'L' + fmt(pts[j][0]) + ',' + fmt(pts[j][1]);
+      var q = [];
+      for (var j = 0; j < pts.length; j++) {
+        var p = [hundredths(pts[j][0]), hundredths(pts[j][1])];
+        var prev = q[q.length - 1];
+        if (prev && prev[0] === p[0] && prev[1] === p[1]) continue;
+        q.push(p);
       }
-      parts.push(d + 'Z');
+      if (q.length > 1 && q[0][0] === q[q.length - 1][0]
+          && q[0][1] === q[q.length - 1][1]) q.pop();
+      var kept = q;
+      if (kept.length < 3) continue;
+      var state = {last: null};
+      var d = 'M' + pair(kept[0][0], kept[0][1], state);
+      state.last = null;
+      d += 'l';
+      for (var m = 1; m < kept.length; m++) {
+        d += pair(kept[m][0] - kept[m - 1][0], kept[m][1] - kept[m - 1][1], state);
+      }
+      parts.push(d + 'z');
     }
-    return parts.join(' ');
+    return parts.join('');
   }
 
   function escAttr(s) {
