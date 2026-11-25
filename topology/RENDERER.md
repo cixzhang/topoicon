@@ -202,6 +202,7 @@ icon at render time. Nothing else is themeable in v1.
 | `ink` | CSS color | default `currentColor` | Fill of the ink layer — every surface, one color in v1. The default follows the surrounding text color, including forced-colors mode. |
 | `wash` | CSS color | default `#2563eb` | Fill of the wash layer. Visible only under `duotone`. |
 | `washOpacity` | number | 0..1; default 0.45 | Opacity of the wash layer. |
+| `roundness` | number | 0..1; default = the master's authored value (0.5, "as drawn") | GR10 theme axis, set from the `--icon-roundness` token (`TopoRenderer.roundnessFromCSS(getComputedStyle(el).getPropertyValue('--icon-roundness'))`). Rounder fillets hard corners; sharper redraws arcs as superellipses (squarer caps, joins and circles). Dots and parts tagged `round: false` or `role: 'protected'` never change. A no-op at the authored value. |
 | `transform` | `[a,b,c,d,e,f]` \| null | default null (identity) | Affine matrix applied after weight/size: rotate, scale, skew, translate. Degenerate matrices (\|det\| < 1e-6) are rejected, not clamped. |
 
 ### Region-level color targets — what a theme can and cannot recolor

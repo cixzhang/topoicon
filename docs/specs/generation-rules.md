@@ -32,6 +32,7 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Role**: what a rule may do to a surface. `grow` (follows weight),
   `protected` (never changes), `knockout(n)` (a void kept at least n
   strokes wide).
+- **Coordinate** also includes roundness (0–1) when a theme sets it.
 - **Flag**: a rule's request for a human decision. Flags are listed in
   the rules report and in the authoring tool.
 
@@ -154,6 +155,49 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Flags:** a feature under 1px at the target size; a structure change; a
   drawn size master that differs from the generated one by more than a
   threshold.
+
+### GR10 — Roundness
+
+- **Intent / impact:** a theme can make every icon rounder or squarer, so
+  icons match the theme's corner radii. Users see icons that look like the
+  buttons and cards beside them: sharp in a sharp theme, soft in a round
+  one. Sharp and round differ in curve character, not only in corner
+  radii, so the difference is visible at 24px.
+- **Inputs:** the weighted outline (after GR4), the requested roundness
+  `ρ` in 0…1 (theme token `--icon-roundness`; 0 = sharp, 1 = round), the
+  master's authored roundness `ρ0` (default 0.5, "as drawn"), the roles
+  (GR3), and a per-surface tag `round: false` that opts a part out (a
+  logo, a brand mark). A master tagged `round: false` opts out whole.
+- **Behavior:** runs after weight and before size and the matrix. Only
+  the side of `ρ0` that `ρ` is on changes:
+  - **Rounder (`ρ > ρ0`):** a hard corner (one vertex that turns more
+    than 25°) gets a fillet of radius `r = 1.6u × (ρ − ρ0) / (1 − ρ0)`.
+    The cut-back along each edge is
+    `min(r / tan(half interior angle), 0.45 × the straight run on the
+    shorter side)`; a short superellipse quadrant with exponent 2 (5
+    points) replaces the corner. Concave corners round too.
+  - **Sharper (`ρ < ρ0`):** an arc (a run of small same-direction turns:
+    round joins, round caps, circles) is redrawn between its end
+    tangents as a superellipse quadrant `|x|^n + |y|^n = 1` in the frame
+    of the corner the tangents make. Arcs over 95° split into equal
+    pieces first, so a round cap becomes a square cap and a circle a
+    squircle. The exponent is `n = 2 + 6 × (ρ0 − ρ) / ρ0`: 2 (circular,
+    as drawn) at `ρ0`, 5 at `ρ = 0.25`, 8 at `ρ = 0`. Larger `n` gives
+    flatter tangents and tighter shoulders.
+  - Outer loops and holes both change. `protected` surfaces (dots in an
+    icon with a body), surfaces tagged `round: false`, and needles (a
+    turn near 180° left by a miter offset) do not change.
+- **Invariants:** at `ρ = ρ0` the output is identical to the input (GR1
+  holds). Every loop stays a loop, so surface and hole counts never
+  change and no loop crosses another or itself. Ink stays inside the
+  frame (GR6). Every gap and counter stays at least one stroke wide, or
+  as wide as drawn when it was narrower. A change that would break an
+  invariant is held: that corner or arc keeps its drawn points.
+- **Flags:** a held corner or arc (`roundHeld` in the render result; the
+  rules report lists it per glyph).
+- **Theme mapping:** a theme sets `--icon-roundness` from its element
+  radius. For Astryx: `--radius-element` 0px → 0, 8px (the core default)
+  → 0.5, 12px → 1, linear in between.
 
 ## Roles vocabulary (source files)
 

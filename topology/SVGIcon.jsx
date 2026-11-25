@@ -22,6 +22,9 @@
 //   weight    number  weight adjustment in SVG units (default 0); the
 //                     renderer clamps it to the topology caps and reports
 //                     the applied delta
+//   roundness number? GR10 theme axis, 0 (sharp) to 1 (round); default
+//                     the master's authored value (renders it unchanged).
+//                     Themes set it from --icon-roundness.
 //   size      number  render size in px (default 24); drives the opsz
 //                     death schedule below 24px
 //   transform [a,b,c,d,e,f]?  optional affine matrix, applied after
@@ -68,6 +71,7 @@ function SVGIcon(props) {
     variant = 'outline',
     icon,
     weight = 0,
+    roundness,
     size = 24,
     transform = null,
     colors,
@@ -78,11 +82,11 @@ function SVGIcon(props) {
   } = props;
 
   const result = React.useMemo(
-    () => renderIcon({ variant, icon, weight, size, transform, colors }),
+    () => renderIcon({ variant, icon, weight, roundness, size, transform, colors }),
     // The transform array and colors object are compared by identity;
     // pass stable references (or literals memoized by the caller) to
     // avoid re-rendering on every parent render.
-    [variant, icon, weight, size, transform, colors]
+    [variant, icon, weight, roundness, size, transform, colors]
   );
 
   React.useEffect(() => {
