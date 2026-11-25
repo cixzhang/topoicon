@@ -42,7 +42,15 @@ def main():
                  f'<clipPath id="c{i}"><path d="{gd}"/></clipPath></defs>'
                  f'<path d="{md}" fill="#e41e3f" mask="url(#g{i})"/><path d="{gd}" fill="#0064e0" mask="url(#m{i})"/>'
                  f'<path d="{md}" fill="#bcc0c4" clip-path="url(#c{i})"/>')
-        ships = "ships generated" if r["source"] == "generated" else "ships drawn"
+        marks = ""
+        for kind, items in (r.get("structure") or {}).items():
+            for feat, (x, y) in items:
+                marks += (f'<circle cx="{x}" cy="{y}" r="2.2" fill="none" stroke="#1c1e21" stroke-width="0.35" stroke-dasharray="0.8 0.6"/>')
+        delta += marks
+        lost = "; ".join(f"{feat} {kind}" for kind, items in (r.get("structure") or {}).items() for feat, _ in items)
+        ships = {"generated": "ships generated", "delta": "ships generated + delta"}.get(r["source"], "ships drawn")
+        if lost:
+            ships += f" · {lost}"
         cell = (f'<figure><div class="t">{box(f"<path d=\'{md}\'/>")}{box(f"<path d=\'{gd}\'/>")}{box(delta)}</div>'
                 f'<figcaption><b>{html.escape(r["icon"])}</b> {r["style"]} {r["weight"]} · {r["score"]:.3f} · '
                 f'<span class="{r["source"]}">{ships}</span></figcaption></figure>')
@@ -50,14 +58,14 @@ def main():
     body = ""
     for sec in sorted(sections):
         cells = sections[sec]
-        gen = sum(1 for c in cells if "ships generated" in c)
+        gen = sum(1 for c in cells if "ships generated<" in c or "ships generated ·" in c)
         shown = cells if not a.limit else cells[:a.limit]
         body += f"<h2>{sec}: {gen} of {len(cells)} ship generated</h2>" + "".join(shown)
     open(a.out, "w").write(f"""<!doctype html><meta charset="utf-8"><title>Package: drawn vs generated</title><style>
 body{{font:12px system-ui,sans-serif;margin:12px;background:#fff;color:#1c1e21}} figure{{display:inline-block;margin:6px}}
 .t{{display:flex;gap:4px}} .b{{background:#fff;border:1px solid #e4e6eb}} .generated{{color:#0a7c3e;font-weight:600}}
 .drawn{{color:#b35900;font-weight:600}} h2{{font-size:14px}}</style>
-<p>Drawn master | generated | delta (red: only in the drawn master; blue: only generated; grey: both), worst first.</p>{body}""")
+<p>Drawn master | generated | delta (red: only in the drawn master; blue: only generated; grey: both), worst first. A dashed circle marks a feature that does not match (for example "hole missing": a counter or knockout closed in the generated variant).</p>{body}""")
     print("wrote", a.out)
 
 
