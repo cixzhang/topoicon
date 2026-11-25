@@ -30,9 +30,10 @@ pre{background:#f5f6f7;padding:8px 10px;border-radius:6px;font-size:12px;overflo
 <div class="wrap"><aside>
 <div class="presets" id="presets"></div>
 <label>Weight <span id="wv"></span></label><input id="weight" type="range" min="300" max="700" step="10">
-<label>Roundness <span id="rv"></span></label><div class="legend">0 sharp (master-anchored) · 0.5 as drawn · 1 round (generated). Orange dot: needs an authored sharp master.</div><input id="round" type="range" min="0" max="1" step="0.05">
+<label>Roundness <span id="rv"></span></label><div class="legend">0 sharp (master-anchored; draft squares only corner arcs) · 0.5 as drawn · 1 round (generated). Orange dot: no corner arcs, so a sharp theme needs an authored master.</div><input id="round" type="range" min="0" max="1" step="0.05">
 <label>Style</label><div class="seg"><button data-fill="0">Outline</button><button data-fill="1">Filled</button></div>
 <label>Size <span id="sv"></span></label><input id="size" type="range" min="12" max="48" step="1">
+<label><input id="roles" type="checkbox"> Show roles <span>(stems, terminals, joins, counters, dots, keyline; arcs: orange corner, purple intrinsic)</span></label>
 <label>Colour</label><input id="ink" type="color"> <label style="display:inline;font-weight:400"><input id="duo" type="checkbox"> duotone</label> <input id="wash" type="color" title="secondary colour">
 <div class="board" id="board"></div>
 <label>Callsite</label><pre id="code"></pre>
@@ -42,6 +43,8 @@ pre{background:#f5f6f7;padding:8px 10px;border-radius:6px;font-size:12px;overflo
 <script>/*DECODER*/</script>
 <script>/*RENDERER*/</script>
 <script>/*ANIMATOR*/</script>
+<script>/*ROLES*/</script>
+<script>/*SHARP*/</script>
 
 <script>
 const STEM = __STEMS__, EXACT = {}, SCORE = __SCORE__;
@@ -61,7 +64,7 @@ const PRESETS = {
   'Rounded friendly': {weight: 400, round: 1, fill: 1, size: 28, ink: '#7b3fe4', duo: true, wash: '#f7b928'},
   'Sharp dense': {weight: 600, round: 0, fill: 0, size: 20, ink: '#0b3d91', duo: true, wash: '#e41e3f'},
 };
-let S = Object.assign({duo: false, wash: '#0064e0'}, PRESETS['Default']);
+let S = Object.assign({duo: false, wash: '#0064e0', roles: false}, PRESETS['Default']);
 let fillT = 0;           // 0 outline .. 1 filled (animated)
 const times = [];
 
@@ -215,6 +218,30 @@ function isDotLoop(pts) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (con
 const dOf = loops => loops.map(l => 'M' + l.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join(' ') + 'z').join('');
 
 const plans = {};
+// Overlay of the classifier's iconographic roles (docs/glossary.md).
+function rolesOverlay(master) {
+  const c = TopoRoles.classify(master, {stroke: 2}), f = (x) => x.toFixed(2);
+  let o = '';
+  const b = c.liveArea.bounds;
+  o += c.keyline === 'circle'
+    ? `<circle cx="${f((b[0] + b[2]) / 2)}" cy="${f((b[1] + b[3]) / 2)}" r="${f(Math.max(b[2] - b[0], b[3] - b[1]) / 2)}" fill="none" stroke="#7b3fe4" stroke-width=".25"/>`
+    : `<rect x="${f(b[0])}" y="${f(b[1])}" width="${f(b[2] - b[0])}" height="${f(b[3] - b[1])}" fill="none" stroke="#7b3fe4" stroke-width=".25"/>`;
+  c.surfaces.forEach((s, i) => {
+    const sf = master.surfaces[i];
+    if (s.role === 'dot') { const bb = sf.outer.reduce((a, p) => [Math.min(a[0], p[0]), Math.min(a[1], p[1]), Math.max(a[2], p[0]), Math.max(a[3], p[1])], [99, 99, -1, -1]); o += `<circle cx="${f((bb[0] + bb[2]) / 2)}" cy="${f((bb[1] + bb[3]) / 2)}" r="2.4" fill="none" stroke="#e8a33d" stroke-width=".4"/>`; }
+    s.stems.forEach((st) => { o += `<line x1="${f(st.from[0])}" y1="${f(st.from[1])}" x2="${f(st.to[0])}" y2="${f(st.to[1])}" stroke="#0064e0" stroke-width=".5" stroke-linecap="round"/>`; });
+    s.terminals.forEach((t) => { o += `<circle cx="${t.at[0]}" cy="${t.at[1]}" r=".9" fill="${t.cap === 'round' ? '#f02849' : '#7b3fe4'}"/>`; });
+    s.corners.filter((k) => k.kind === 'concave').forEach((k) => { o += `<rect x="${f(k.at[0] - .5)}" y="${f(k.at[1] - .5)}" width="1" height="1" fill="#31a24c"/>`; });
+    sf.holes.forEach((h) => { o += `<path d="M${h.map((p) => f(p[0]) + ' ' + f(p[1])).join('L')}Z" fill="#31a24c" fill-opacity=".3"/>`; });
+    const loops = [sf.outer].concat(sf.holes);
+    (s.arcs || []).forEach((arcs, li) => arcs.forEach((a) => {
+      const l = loops[li], n = l.length, pts = [];
+      for (let k = a.from; ; k = (k + 1) % n) { pts.push(l[k]); if (k === a.to || pts.length > n) break; }
+      o += `<polyline points="${pts.map((p) => f(p[0]) + ',' + f(p[1])).join(' ')}" fill="none" stroke="${a.kind === 'corner' ? '#e8a33d' : '#7b3fe4'}" stroke-width=".45" stroke-linecap="round"/>`;
+    }));
+  });
+  return o;
+}
 const boxesCache = {};
 function secondaryBoxes(name) {
   if (boxesCache[name] !== undefined) return boxesCache[name];
@@ -246,6 +273,14 @@ function iconSvg(name) {
   if (wKey) master = icon.variants[wKey] || icon.variants.outline;
   else if (!icon.variants.filled) master = icon.variants.outline;
   else { plans[name] = plans[name] || AN.prepareMorph(icon.variants.outline, icon.variants.filled); master = AN.frameAt(plans[name], fillT); weightArg = 0; }
+  let needsMaster = false;
+  if (S.round < 0.5 && window.TopoSharpDraft) {
+    // GR10 sharp end: an authored sharp master when one exists; here the
+    // authoring draft, which squares only the arcs the roles call corners.
+    const drafted = TopoSharpDraft.draft(master, (0.5 - S.round) / 0.5);
+    needsMaster = !drafted.roles.surfaces.some((s) => (s.arcs || []).some((a) => a.some((x) => x.kind === 'corner')));
+    master = drafted;
+  }
   const parts = S.duo ? splitRoles(name, master) : null;
   if (parts) {
     const one = (m, color) => R.SVGIcon({icon: {variants: {outline: m}}, variant: 'outline', weight: weightArg, size: 24, colors: {ink: color}}).svg;
@@ -254,10 +289,10 @@ function iconSvg(name) {
   } else {
     svg = R.SVGIcon({icon: {variants: {outline: master}}, variant: 'outline', weight: weightArg, size: 24, colors: {ink}}).svg;
   }
-  let needsMaster = false;
-  if (S.round !== 0.5) {
-    svg = svg.replace(/ d="([^"]+)"/g, (m, d) => { const out = shapeLoops(loopsOfD(d), S.round); if (out.needsMaster) needsMaster = true; return ' d="' + dOf(out) + '"'; });
+  if (S.round > 0.5) {
+    svg = svg.replace(/ d="([^"]+)"/g, (m, d) => ' d="' + dOf(shapeLoops(loopsOfD(d), S.round)) + '"');
   }
+  if (S.roles && window.TopoRoles && wKey) svg = svg.replace('</svg>', rolesOverlay(icon.variants[wKey] || icon.variants.outline) + '</svg>');
   svg = svg.replace(/width="24" height="24"/, `width="${size}" height="${size}"`);
   times.push(performance.now() - t);
   return {svg, exact: false, needsMaster};
@@ -266,9 +301,10 @@ function iconSvg(name) {
 const MAG = ['lock-open', 'message-circle', 'folder-check', 'rectangle-vertical', 'credit-card', 'cloud-rain'].filter(n => MODEL.icons[n]);
 function shapeD(name, round) {
   const icon = MODEL.icons[name];
-  const svg = R.SVGIcon({icon, variant: 'outline', weight: deltaFor(S.weight, 24), size: 24}).svg;
+  const m = round < 0.5 ? TopoSharpDraft.draft(icon.variants.outline, (0.5 - round) / 0.5) : icon.variants.outline;
+  const svg = R.SVGIcon({icon: {variants: {outline: m}}, variant: 'outline', weight: deltaFor(S.weight, 24), size: 24}).svg;
   const d = [...svg.matchAll(/ d="([^"]+)"/g)].map(m => m[1]).join('');
-  return dOf(shapeLoops(loopsOfD(d), round));
+  return round > 0.5 ? dOf(shapeLoops(loopsOfD(d), round)) : d;
 }
 function renderMag() {
   const name = MAG[0] || NAMES[0];
@@ -276,7 +312,7 @@ function renderMag() {
   const overlay = `<figure><svg viewBox="0 0 24 24" width="192" height="192"><path d="${shapeD(name, 0.5)}" fill="#e4e6eb" fill-rule="evenodd"/>
     <path d="${shapeD(name, 0)}" fill="none" stroke="#d1242f" stroke-width="0.08"/><path d="${shapeD(name, 1)}" fill="none" stroke="#0064e0" stroke-width="0.08"/></svg>
     <figcaption>overlay: <b style="color:#d1242f">sharp</b> · grey as drawn · <b style="color:#0064e0">round</b></figcaption></figure>`;
-  document.getElementById('mag').innerHTML = big(0, 'sharp (0): master-anchored, stand-in master, 6×') + big(0.5, 'as drawn (0.5), 6×') + big(1, 'round (1), 6×') + overlay
+  document.getElementById('mag').innerHTML = big(0, 'sharp (0): role-driven draft of a sharp master, 6×') + big(0.5, 'as drawn (0.5), 6×') + big(1, 'round (1), 6×') + overlay
     + `<figure><table style="border-collapse:collapse">${[0, 0.5, 1].map(r => `<tr><td style="padding:2px 6px;text-align:right">${r === 0 ? 'sharp' : r === 1 ? 'round' : 'as drawn'}</td>${MAG.map(n => `<td style="padding:2px 4px"><svg viewBox="0 0 24 24" width="24" height="24"><path d="${shapeD(n, r)}" fill="${S.ink}" fill-rule="evenodd"/></svg></td><td style="padding:2px 8px 2px 0"><svg viewBox="0 0 24 24" width="72" height="72"><path d="${shapeD(n, r)}" fill="${S.ink}" fill-rule="evenodd"/></svg></td>`).join('')}</tr>`).join('')}</table><figcaption>6 icons at 24px (1×) and 3×</figcaption></figure>`;
 }
 let render = function () {
@@ -308,6 +344,7 @@ color: ${S.ink};${S.duo ? `\n--icon-secondary: ${S.wash};   /* duotone role */` 
   document.getElementById('sv').textContent = S.size + 'px';
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', +b.dataset.fill === (fillT >= 0.5 ? 1 : 0)));
   for (const id of ['weight', 'round', 'size']) document.getElementById(id).value = S[id];
+  document.getElementById('roles').checked = !!S.roles;
   document.getElementById('ink').value = S.ink; document.getElementById('duo').checked = !!S.duo; document.getElementById('wash').value = S.wash;
 }
 
@@ -334,6 +371,7 @@ document.getElementById('weight').oninput = e => { S.weight = +e.target.value; r
 document.getElementById('round').oninput = e => { S.round = +e.target.value; render(); };
 document.getElementById('size').oninput = e => { S.size = +e.target.value; render(); };
 document.getElementById('ink').oninput = e => { S.ink = e.target.value; render(); };
+document.getElementById('roles').onchange = e => { S.roles = e.target.checked; render(); };
 document.getElementById('duo').onchange = e => { S.duo = e.target.checked; render(); };
 document.getElementById('wash').oninput = e => { S.wash = e.target.value; render(); };
 document.querySelectorAll('.seg button').forEach(b => b.onclick = () => animate(Object.assign({}, S, {fill: +b.dataset.fill}), 360));
@@ -342,6 +380,7 @@ if (hash.get('preset') && PRESETS[hash.get('preset')]) { S = Object.assign({}, P
   pz.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.textContent === hash.get('preset'))); }
 for (const k of ['weight', 'round', 'size']) if (hash.get(k)) S[k] = +hash.get(k);
 if (hash.get('fill')) fillT = +hash.get('fill');
+if (hash.get('roles')) S.roles = hash.get('roles') === '1';
 if (hash.get('duo')) S.duo = hash.get('duo') === '1';
 render();
 </script></body></html>
