@@ -7,7 +7,7 @@
  *     getTheme: () => ({ weight: 0, ink: 'currentColor', wash: '#7aa7ff',
  *                        roundness: 1 }),
  *     icons: [{ name: 'bell', modifier: 'slash', compare: 'bell-off',
- *               replaces: 'text' }, ...]
+ *               replaces: 'text', slashInset?, margin? }, ...]
  *   });
  *   panel.update();   // re-read getTheme() and re-render
  *   panel.destroy();
@@ -64,7 +64,8 @@
         var common = { renderer: renderer, icon: icon, modifier: item.modifier,
           weight: theme.weight || 0, roundness: theme.roundness,
           colors: item.modifier === 'level' ? levelColors : colors,
-          level: item.level === undefined ? 0.6 : item.level };
+          level: item.level === undefined ? 0.6 : item.level,
+          slashInset: item.slashInset, margin: item.margin };
         var hero, out;
         try {
           out = mods.render(Object.assign({ size: 24 }, common));
