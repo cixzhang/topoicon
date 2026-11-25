@@ -1324,15 +1324,21 @@ def _write_master_ext(w, master):
     """v4: exact source path data (GR1) and the master's axes."""
     exact = master.get("exact")
     axes = master.get("axes")
-    w.u8((1 if exact else 0) | (2 if axes else 0))
+    roles = master.get("roles")
+    w.u8((1 if exact else 0) | (2 if axes else 0) | (4 if roles else 0))
     if exact:
         w.uvarint(len(exact))
         for p in exact:
-            w.u8(1 if p.get("rule") == "evenodd" else 0)
+            w.u8((1 if p.get("rule") == "evenodd" else 0)
+                 | (2 if p.get("role") == "secondary" else 0))
             exact_path.encode_path(w, p["d"])
     if axes:
         w.uvarint(axes.get("weight") or 0)
         w.uvarint(axes.get("size") or 0)
+    if roles:
+        w.uvarint(len(roles))
+        for role in roles:
+            w.u8(1 if role == "secondary" else 0)
 
 
 def _write_critical(w, crit, str_index):
@@ -1424,7 +1430,7 @@ def model_version(model):
     """4 when any master carries exact path data or axes, else 3."""
     for icon in model["icons"].values():
         for v in icon["variants"].values():
-            if isinstance(v, dict) and (v.get("exact") or v.get("axes")):
+            if isinstance(v, dict) and (v.get("exact") or v.get("axes") or v.get("roles")):
                 return VERSION_EXACT
     return VERSION
 
@@ -1563,12 +1569,20 @@ def _read_master(r, strings, version=VERSION):
     if version >= VERSION_EXACT:
         ext = r.u8()
         if ext & 1:
-            master["exact"] = [{"rule": "evenodd" if r.u8() else "nonzero",
-                                "d": exact_path.decode_path(r)}
-                               for _ in range(r.uvarint())]
+            master["exact"] = []
+            for _ in range(r.uvarint()):
+                flags = r.u8()
+                p = {"rule": "evenodd" if flags & 1 else "nonzero",
+                     "d": exact_path.decode_path(r)}
+                if flags & 2:
+                    p["role"] = "secondary"
+                master["exact"].append(p)
         if ext & 2:
             weight, size = r.uvarint(), r.uvarint()
             master["axes"] = {"weight": weight or None, "size": size or None}
+        if ext & 4:
+            master["roles"] = ["secondary" if r.u8() else "primary"
+                               for _ in range(r.uvarint())]
     return master
 
 
@@ -1888,7 +1902,15 @@ def encode_masters(args):
                     except Exception as e:  # noqa: BLE001
                         failures.setdefault(name, []).append(f"{key}: critical: {e}")
             master["exact"] = source_paths(m["file"])
+            for i in m.get("secondary_paths", []):
+                master["exact"][i]["role"] = "secondary"
             master["axes"] = {"weight": m["weight"], "size": m["size"]}
+            if m.get("secondary") and master["surfaces"]:
+                # Duotone roles: surfaces (in decompose order) painted with
+                # the secondary colour.
+                sec = set(m["secondary"])
+                master["roles"] = ["secondary" if i in sec else "primary"
+                                   for i in range(len(master["surfaces"]))]
             variants[key] = master
         remap = {}
         for li, loop in enumerate(local.loops):
@@ -1909,7 +1931,8 @@ def encode_masters(args):
     for name, icon in icons.items():
         for key, v in icon["variants"].items():
             assert back["icons"][name]["variants"][key]["exact"] == [
-                {"rule": p["rule"], "d": exact_path.detokenize(exact_path.tokenize(p["d"]))}
+                dict({"rule": p["rule"], "d": exact_path.detokenize(exact_path.tokenize(p["d"]))},
+                     **({"role": p["role"]} if p.get("role") else {}))
                 for p in v["exact"]], f"{name}/{key} exact round trip"
     out_path = args.out or os.path.join(MODEL_DIR, "masters-model-v4.bin")
     with open(out_path, "wb") as f:

@@ -208,6 +208,15 @@ regression ceiling instead, because stroke-authored SVG modules are
 already very small. Private product slices run locally with
 `--baseline-dir` and `--slice`.
 
+### GR13 — Colour roles (duotone)
+
+- **Intent and user impact:** a theme paints the secondary parts of an icon (a badge, a check, a level, rain) in a second colour without a separate icon file. Users see the same glyph with the emphasis the theme wants.
+- **Inputs:** a per-surface role (`primary` default, `secondary`) on a master, and for exact masters a per-path role. Both are authored, for example from a design tool's colour codes. `colors.secondary` defaults to `var(--icon-secondary, currentColor)`, so a theme sets it in CSS with no re-render.
+- **Behavior:** the renderer groups surfaces by role and paints secondary surfaces with the secondary colour. Roles survive weight offsets, size changes and morph frames. An exact master paints each path by its own role.
+- **Invariants:** a master without roles emits one ink path, exactly as before. A role never changes geometry.
+- **Flags:** a morph frame where a secondary surface merges with a primary one (the role is ambiguous), and a filled variant whose secondary parts are knocked out instead of separate.
+- **Format:** v4 extension bit 2 (one byte per surface); the exact path flags byte bit 1.
+
 ## Tests and observation
 
 - `test/rules/<rule>.test.js` holds each rule's fixture assertions. Test

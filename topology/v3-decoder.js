@@ -278,13 +278,20 @@
         var nPaths = r.uvarint();
         master.exact = [];
         for (var e = 0; e < nPaths; e++) {
-          var rule = r.u8() ? 'evenodd' : 'nonzero';
-          master.exact.push({ rule: rule, d: readExactPath(r) });
+          var pf = r.u8();
+          var ep = { rule: (pf & 1) ? 'evenodd' : 'nonzero', d: readExactPath(r) };
+          if (pf & 2) ep.role = 'secondary';
+          master.exact.push(ep);
         }
       }
       if (ext & 2) {
         var weight = r.uvarint(), size = r.uvarint();
         master.axes = { weight: weight || null, size: size || null };
+      }
+      if (ext & 4) {
+        var nRoles = r.uvarint();
+        master.roles = [];
+        for (var q = 0; q < nRoles; q++) master.roles.push(r.u8() ? 'secondary' : 'primary');
       }
     }
     return master;
@@ -873,12 +880,12 @@
 
   function decodeMasterV3(parsed, master) {
     return {
-      surfaces: master.surfaces.map(function (s) {
+      surfaces: master.surfaces.map(function (s, i) {
         return { outer: resolveLoop(parsed, s.outer),
                  holes: s.holes.map(function (h) {
                    return resolveLoop(parsed, h);
                  }),
-                 depth: s.depth };
+                 depth: s.depth, role: (master.roles && master.roles[i]) || undefined };
       }),
       critical: expandCritical(master.critical || null),
       exact: master.exact,
