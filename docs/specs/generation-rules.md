@@ -387,6 +387,31 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Invariants:** a value at an anchor renders that anchor's master exactly; the fill part stays inside its empty/full extents; undeclared axes never change geometry.
 - **Flags:** an axis without anchors (all generated), and a family whose steps do not share a fill part (needs a discrete swap instead).
 
+
+### GR16 — Pixel grid (pixel-art style)
+
+A style transform on the glyph-model contract (stage 3, shape by role). It draws the glyph on a coarse grid of square cells. The axis is `--icon-pixel-grid`, the number of cells across the 24u frame: 8, 10, 12, 16 or 24 (the "times x" of the style). Code: `topology/pixel.js` (`TopoPixel.pixelate(master, {grid, stroke})`).
+
+- **Coverage.** A cell is ink when its sampled coverage (6×6) reaches the threshold. The threshold is 0.5, scaled down with the stroke when a stroke is thinner than a cell, so a thin stem still reaches the grid. Heavier weights therefore give heavier pixel art.
+- **Thinning.** Low-coverage cells at an edge are removed, weakest first, when the removal does not change topology (a simple point). Strokes come back to one cell across.
+- **Feature preservation.**
+  - Every part (stem, dot) keeps at least one cell and stays connected; pieces are bridged by the part's best-covered cells.
+  - Every counter or aperture of at least one cell keeps an empty cell.
+  - A mirror-symmetric glyph stays symmetric.
+- **Containment.** The output is cells, so it stays inside the frame and on the pixel grid by construction. Emit it with `shape-rendering="crispEdges"` for hard edges.
+- **Measured** on 2,410 Lucide glyphs (`node scripts/pixel-grid-report.js`):
+
+| Grid | Parts kept | Counters open | Symmetric kept | Cost p50 / p95 |
+|---|---|---|---|---|
+| 8 | 2409 / 2410 | 1614 / 1733 | 791 / 791 | 4.3 / 7.1 ms |
+| 10 | 2410 / 2410 | 1771 / 1794 | 622 / 622 | 7.1 / 11.6 ms |
+| 12 | 2410 / 2410 | 1796 / 1808 | 770 / 770 | 9.6 / 16.0 ms |
+| 16 | 2410 / 2410 | 1847 / 1847 | 774 / 774 | 16.5 / 27.8 ms |
+| 24 | 2410 / 2410 | 1847 / 1847 | 777 / 777 | 35.4 / 57.6 ms |
+
+- **Where it runs.** At build time, or once per glyph and grid through the singleton cache: the cost is above the runtime budget of 0.1 ms per icon. At 8 cells some counters close (the frame is too coarse for the glyph). Those variants are flagged for a drawn pixel master.
+- **Tests:** `test/rules/gr16-pixel-grid.test.js` checks cells inside the frame, parts kept, counters open from 10 cells up, symmetry, and a threshold that follows the stroke.
+
 ## Iconographic roles (rules in designer vocabulary)
 
 `topology/roles.js` names the topology's features in the vocabulary of `docs/glossary.md`, so rules, flags and reviews use the words designers use. The demo overlays them ("Show roles").

@@ -52,7 +52,7 @@ Pictures come from `node scripts/build-glossary-pictures.js`, which draws the cl
 | **Grade** (`GRAD`) | A small weight change that keeps the same width, for contrast or dark mode. | Material Symbols | GR5 `k` per theme |
 | **Optical size** (`opsz`, scale) | Drawing changes for a size: heavier strokes, simpler detail, less padding at small sizes. | OpenType; Material Symbols; SF Symbols scales | GR9, GR14 |
 | **Stroke contrast** | Thick-thin variation inside one drawing. Icons are usually monoline (no contrast). | type design | GR5 (one stroke per weight) |
-| **Pixel grid**, **pixel snapping** (hinting, grid fitting) | Aligning edges to whole pixels at a target size so that they render crisp. | Carbon; Fluent; OpenType hinting | GR9 grid fit; GR12 pixel clamp |
+| **Pixel grid**, **pixel snapping** (hinting, grid fitting) | Aligning edges to whole pixels at a target size so that they render crisp. | Carbon; Fluent; OpenType hinting | GR9 grid fit; GR12 pixel clamp; GR16 pixel grid (pixel-art style) |
 | **Ink trap** | A notch cut into a join so that ink does not fill it in at small sizes. | type design | not generated (flag) |
 
 ## Variants and colour
