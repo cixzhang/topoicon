@@ -406,6 +406,65 @@ Measured on a production library (50 glyphs, 5 weights):
 - **Classifier vs hand labels** (20 glyphs: 12 used for tuning, 8 held out). Keyline 18/20, terminals 19/20, counters 20/20, dots 19/20, apertures 16/20. Held out alone: 8/8, 8/8, 8/8, 7/8, 7/8.
 - **Roles across weights.** The terminal count and cap styles match the 500 master in 75 of 100 published 300/700 masters and in 79 of 100 generated ones. Counters narrower than one stroke at 700: 9 of 50 published, 6 of 50 generated. So the generator already keeps counters at least as open as the hand-finished set; the rule acts as a flag, not a geometry change.
 - **Overshoot.** Glyphs on a circle keyline extend 23.33u on average, glyphs on a square keyline 22.90u. Round shapes overshoot by about 0.4u, as type design expects.
+## Glyph model
+
+Cindy: "a generalized version of any icon is a base topology, then a series of transformations and deltas." Her decision, after the head-to-head test in `experiments/glyph-model/`: the glyph model is the shipping format. A generated variant that overlaps its hand-drawn master at **`GENERATE_THRESHOLD = 0.97`** or better replaces that master in what ships. Below the threshold, the drawn master ships exactly.
+
+### Shape
+
+```
+glyph  = base topology            parts (surfaces, holes) + iconographic roles (stems, terminals,
+                                  corner and intrinsic arcs, counters, dots, keyline, live area)
+       → transforms, in order     pure functions (master, parameters) → master
+       → drawn masters            only for variants that generation cannot reach
+output = emit(base ▷ T1 ▷ … ▷ Tn), or the drawn master when the build manifest says "drawn"
+```
+
+A **parameter vector** names the variant: style, weight, roundness, size, value axes, modifier, colour roles and animation time. A transform reads only the parameters it owns.
+
+### The generate-or-draw rule (GR1 refined)
+
+- **Score:** the overlap (intersection over union of the filled outlines) between the generated variant and its drawn master.
+- **Rule:** with a score ≥ `GENERATE_THRESHOLD` (0.97), the variant ships as parameters only and is generated from the base. Below that, the drawn master ships exactly (GR1: same commands and values).
+- **Build manifest:** one record per variant, `{icon, style, weight, size, source: "generated" | "drawn", score}`. Reviewers use it to see which variants a designer still owns. The packager writes it on every build.
+- **Regression test:** every shipped variant either equals its drawn master or scores at least the threshold.
+- **Where it pays** (production library, 50 glyphs, exact path data, measured with the experiment's transforms): 57.3 → 54.1 KB at 2 weights and 125.3 → 102.3 KB at 5 weights. The packager measures the real numbers with the transforms the runtime uses.
+- **What remains drawn:** about 6 of 10 masters per glyph, mostly filled styles and the extreme weights. 4 of 50 glyphs need none.
+
+### Stage order (fixed)
+
+| Stage | Transform (rule) | Parameters | Notes |
+|---|---|---|---|
+| 1 | Style: filled from outline (GR8) | style | Changes structure, so it runs first. |
+| 2 | Weight, font-matched stroke (GR4, GR5; dots protected) | weight, text size | Nearly commutes with roundness. |
+| 3 | Shape by role: roundness (GR10; only corner arcs change, intrinsic arcs keep their curve) and style plugins (width, wobble, inline, pixel) | roundness, plugin parameters | Role-aware: dots, counters and protected parts keep their geometry. |
+| 4 | Optical size and live area (GR9, GR14) | size | |
+| 5 | Modifiers: slash, badge, plus/check, level (GR12, GR15) | modifier, level | Always after the style: slash∘fill and fill∘slash overlap only 0.70. |
+| 6 | Frame (GR6) | — | Always the last geometric transform. On slash chains the frame invariant goes from 59% to 100%. |
+| 7 | Grid fit, pixel clamp (GR9, GR12) | size | |
+| 8 | Colour roles (GR13) and animation tracks (GR11; Lottie import) | colour tokens, time | No geometry; these run live. |
+
+### Transform contract
+
+- **Shape:** a transform is a pure function `apply(master, params, ctx) → master` with no side effects. It declares the parameters it reads and its invariants.
+- **Gap contract:** each transform declares the minimum gap it keeps, one stroke by default (GR7). A style that draws thin lines on purpose (inline, wobble) declares its own minimum, and the invariant test uses it.
+- **Roles:** a transform reads roles from the base. It leaves dots, protected parts and parts tagged `round: false` unchanged unless it says otherwise.
+- **Plugins:** new transforms (width, wobble, inline, pixel) use the same contract and need no change to the core. In the experiment each took 5–16 lines.
+
+### Implications
+
+- **Storage:** what ships is the base, the parameters, and the drawn masters that generation cannot reach.
+- **Tooling:** the authoring tool edits transform parameters or drawn masters, never the raw paths of generated variants.
+- **Testability:** each transform has invariant tests keyed to its rule, and the generate-or-draw regression test covers every shipped variant.
+- **Runtime:** generated variants that the runtime can compute (weight, size, colour) can come from the base on the device. Variants that need boolean geometry (fill, slash, badge) are generated at build time and ship as paths.
+
+### Where the code stands (gaps)
+
+1. The pipeline is fixed inside `SVGIcon`, not a list of named transforms.
+2. Exact masters replace the pipeline. The build manifest, which chooses per variant, comes with the packager.
+3. Modifiers work on SVG strings after emit. Topology versions exist only in `experiments/glyph-model/`.
+4. Roles are computed at render time. They are not stored in the base, and a designer cannot override them.
+5. Parameters and animation tracks are not one vector or one format.
 
 ## Where each transform runs
 
