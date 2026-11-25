@@ -1923,8 +1923,14 @@ def encode_masters(args):
         icon = {"variants": variants}
         _remap_icon_loops(icon, remap)
         icons[name] = icon
+    sources = {"masters": os.path.basename(args.masters)}
+    # GR15: value axes are glyph metadata ({axis: {min, max, default,
+    # anchors?, snap?, label?}}), kept in the model's key-value table as
+    # "axes:<icon>" so docs, design tools and the runtime can list them.
+    for name, axes in (man.get("axes") or {}).items():
+        sources["axes:" + name] = json.dumps(axes, sort_keys=True, separators=(",", ":"))
     model = {"format": "topo-icon-model", "version": 3, "grid": 24,
-             "quant": args.quant, "sources": {"masters": os.path.basename(args.masters)},
+             "quant": args.quant, "sources": sources,
              "loops": table, "icons": icons}
     data = serialize_model(model)
     back = parse_model(data)

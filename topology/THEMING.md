@@ -108,6 +108,20 @@ import bell from 'icons/bell.glyph';   // glyph data: masters + topology, tree-s
 - The theme owns the axes: `--icon-weight`, `--icon-roundness`, `--icon-fill`, `--icon-size` and `--icon-secondary` (CSS custom properties). A callsite does not pass weight or roundness; that keeps the shared API small.
 - At build time, `enumerateRequests()` lists each theme's requests and the exporter pre-builds them as path strings: exact masters unchanged, generated variants reviewed. At render time the component only selects a path and sets colour (0.01 ms per icon). Morph frames run only while an icon animates.
 
+### Typed axes on the callsite (GR15)
+
+A glyph's type declares the continuous axes it accepts, so the props available on `Icon` come from the glyph:
+
+```tsx
+import battery from 'icons/battery.glyph';   // IconGlyph<{level: number}>
+import bell from 'icons/bell.glyph';         // IconGlyph<{}>
+<Icon icon={battery} level={0.6} />          // ok: sets --icon-level, labels "Battery 60%"
+<Icon icon={bell} level={0.6} />             // type error: bell has no level axis
+<Icon icon={charging ? battery : bell} />    // a union allows only axes both declare
+```
+
+Battery is one glyph with a `level` axis. The shipped steps are exact anchors inside it, not separate icons. String names (`icon="battery"`) keep axis typing through a typed `IconRegistry`. Plain JS ignores unknown axis props with a development warning. Types and tests: `types/glyph.d.ts`, `types/test/axes.test.ts`.
+
 ## Recommendation
 
 **A.** It keeps the callsite to two words, gives the theme every

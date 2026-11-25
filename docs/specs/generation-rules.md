@@ -352,6 +352,25 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Open:** sharp (square-cap) generated marks may need to be
   master-driven instead of generated.
 
+### GR15 — Value axes (level, progress, rating)
+
+- **Intent and user impact:** a battery, a signal fan or a volume speaker shows any value, not only the shipped steps. Products pass a number instead of picking one of 28 icon names, and assistive technology hears the value.
+- **Targets (production library):** battery (28 glyphs: 0…100 plus charging), signal fan (17), speaker/volume (~6), brightness (3), star/half star (rating), hourglass, progress/loading, gauge/speedometer, thermometer. About 75 glyphs in ~10 families become ~10 glyphs with one axis each.
+- **Inputs:** glyph metadata `axes: {level: {min, max, default, anchors?, snap?, label?}}`, stored in the glyph file (the model's key-value table, `axes:<icon>`), so docs, design tools and the runtime can list each icon's axes. The geometry comes from the GR12 `level` rule: a tagged fill part clipped between its empty and full extents.
+- **Behavior:**
+  - The value arrives as `--icon-level` (CSS, inline style or theme) or as a typed prop: `<Icon icon={battery} level={0.6} />` sets the property.
+  - Values that equal an anchor render that shipped step's exact master (GR1). Values in between are generated. `snap: "anchors"` rounds to the nearest step for teams that ship only reviewed states.
+  - A changed value animates only when motion is allowed; with `prefers-reduced-motion` it snaps.
+- **Types:** the glyph's type declares its axes (`IconGlyph<{level: number}>`), and `Icon` infers its props from the glyph (`types/glyph.d.ts`, tests in `types/test/axes.test.ts`).
+  - `level` on a bell is a type error.
+  - For a union of glyphs only the axes every member declares are allowed. `keyof` of a union keeps the common keys, and the `[G]` wrapper stops distribution, because the excess-property check on a union of prop types would accept a property from any member.
+  - `withOptionalAxes` is the explicit escape hatch for dynamic sets.
+  - String names keep their axis types only through a typed `IconRegistry` (module augmentation).
+- **Runtime (untyped JS):** `topology/axes.js` resolves axis props to custom properties, clamps them, snaps to anchors, and ignores undeclared axes with a development warning.
+- **Accessibility:** a value icon that is not decorative has `role="img"` and a label carrying the value (`label: "Battery {percent}"` gives "Battery 60%"). Or the host control sets `aria-valuenow`. The value never reaches users only as pixels.
+- **Invariants:** a value at an anchor renders that anchor's master exactly; the fill part stays inside its empty/full extents; undeclared axes never change geometry.
+- **Flags:** an axis without anchors (all generated), and a family whose steps do not share a fill part (needs a discrete swap instead).
+
 ## Where each transform runs
 
 A transform runs at render time only if it is cheap on a mid-range phone

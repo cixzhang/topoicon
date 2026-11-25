@@ -1,0 +1,4 @@
+{
+  "compilerOptions": {"strict": true, "noEmit": true, "target": "ES2020", "module": "ESNext", "moduleResolution": "bundler", "skipLibCheck": true},
+  "files": ["glyph.d.ts", "test/axes.test.ts"]
+}
