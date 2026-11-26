@@ -63,7 +63,7 @@ Pictures come from `node scripts/build-glossary-pictures.js`, which draws the cl
 | **Rendering modes**: monochrome, hierarchical, palette, multicolour (duotone) | Painting parts in one colour, in tints of one colour, in several theme colours, or in fixed colours. | SF Symbols | GR13 colour roles (`--icon-secondary`) |
 | **Layers** | Parts of a symbol that take different colours or animate separately. | SF Symbols | GR13 roles; GR11 frame animation |
 | **Variable value** (value axis) | A 0–1 value that fills parts progressively (signal bars, volume, battery). | SF Symbols | GR15 value axes (`--icon-level`) |
-| **Knockout** (cut-out, gap) | Ink removed so that an overlay (slash, badge) reads as separate. | production library "knockout"; SF Symbols slash | GR12 (gap = stroke) |
+| **Knockout** (cut-out, gap) | Ink removed so that an overlay (slash, badge) reads as separate. In a filled glyph, a knockout also draws the strokes (calendar grid, the check in a disc). | production library "knockout"; SF Symbols slash | GR12 (gap = stroke); GR5 filled mode (knockouts widen with weight) |
 | **Grow / protected** | Parts that gain weight vs parts that never change (logos, dots). | production library | GR3, GR4 |
 
 ## Where to look in the code

@@ -624,12 +624,62 @@
     return loopArea(pts) >= DOT_MIN_FILL * (Math.PI / 4) * w * h;
   }
 
-  function offsetMaster(master, delta, protectDots) {
+  // GR5 filled mode: in a filled glyph, knockouts (thin holes such as a
+  // calendar's grid, a check cut into a disc, the lines in a bubble) are the
+  // strokes. A heavier weight widens them by `knockout` x delta per side,
+  // like an outline stroke; the outer silhouette moves by `silhouette` x
+  // delta (drawn filled masters grow it fully); dot-like knockouts (eyes)
+  // keep their size; other holes (true counters) follow the silhouette.
+  // Measured against drawn filled masters at 300-700 (spec, GR5).
+  var FILLED_RULE = { silhouette: 1, knockout: 1, knockoutMaxWidth: 3.2 };
+
+  function perimeter(pts) {
+    var p = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var a = pts[i], b = pts[(i + 1) % pts.length];
+      p += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    return p;
+  }
+
+  function pointInLoop(pt, loop) {
+    var c = false;
+    for (var i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+      var a = loop[i], b = loop[j];
+      if ((a[1] > pt[1]) !== (b[1] > pt[1])
+          && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+    }
+    return c;
+  }
+
+  // 'knockout' | 'dot' | 'counter' for one hole of a filled glyph. A hole
+  // with another part inside it (a lens ring) is a knockout ring.
+  function holeRole(hole, rule, innerPoints) {
+    var b = [Infinity, Infinity, -Infinity, -Infinity];
+    hole.forEach(function (p) {
+      if (p[0] < b[0]) b[0] = p[0]; if (p[1] < b[1]) b[1] = p[1];
+      if (p[0] > b[2]) b[2] = p[0]; if (p[1] > b[3]) b[3] = p[1];
+    });
+    var ext = Math.max(b[2] - b[0], b[3] - b[1]), wid = Math.min(b[2] - b[0], b[3] - b[1]);
+    if (ext <= 4.4 && wid >= 0.7 * ext) return 'dot';
+    var width = 2 * Math.abs(signedArea(hole)) / Math.max(perimeter(hole), 1e-9);
+    if (width <= rule.knockoutMaxWidth) return 'knockout';
+    for (var i = 0; innerPoints && i < innerPoints.length; i++) {
+      if (pointInLoop(innerPoints[i], hole)) return 'knockout';
+    }
+    return 'counter';
+  }
+
+  function offsetMaster(master, delta, protectDots, filledRule) {
     // Offset every loop; outer loops +delta, hole loops -delta. Dots
-    // keep their size unless protectDots is false.
+    // keep their size unless protectDots is false. With filledRule (GR5
+    // filled mode) the silhouette moves by filledRule.silhouette x delta,
+    // knockouts widen by filledRule.knockout x delta, dot knockouts keep
+    // their size and counters follow the silhouette.
     // Returns {master} or {master: null, reason}.
     var out = { surfaces: [], critical: master.critical || null };
     var dots = master.surfaces.map(isDot);
+    var innerPoints = filledRule ? master.surfaces.map(function (s) { return s.outer[0]; }) : null;
     var hasBody = dots.indexOf(false) >= 0;
     for (var si = 0; si < master.surfaces.length; si++) {
       var s = master.surfaces[si];
@@ -641,7 +691,8 @@
         out.surfaces.push(kept);
         continue;
       }
-      var outer = offsetLoop(s.outer, delta);
+      var outerDelta = filledRule ? delta * filledRule.silhouette : delta;
+      var outer = Math.abs(outerDelta) < 1e-9 ? s.outer.slice() : offsetLoop(s.outer, outerDelta);
       if (!outer) {
         return { master: null,
                  reason: 'surface ' + si + ' collapsed at delta ' + delta };
@@ -653,7 +704,13 @@
       }
       var holes = [];
       for (var hi = 0; hi < s.holes.length; hi++) {
-        var hole = offsetLoop(s.holes[hi], -delta);
+        var holeDelta = -delta;
+        if (filledRule) {
+          var role = holeRole(s.holes[hi], filledRule, innerPoints);
+          holeDelta = role === 'knockout' ? delta * filledRule.knockout
+            : role === 'dot' ? 0 : -delta * filledRule.silhouette;
+        }
+        var hole = Math.abs(holeDelta) < 1e-9 ? s.holes[hi].slice() : offsetLoop(s.holes[hi], holeDelta);
         if (!hole) {
           // A hole collapsing under offset is a hole death, not a
           // failure — but only if the delta is inside the topology cap,
@@ -1250,6 +1307,9 @@
     var skipped = [];
     critical.deaths.forEach(function (d) {
       if (!(d.size_px > size)) return;
+      // Detail preservation: a feature drawn in the 24px master survives at
+      // 24px and above, whatever the death estimate says.
+      if (size >= GRID) return;
       if (d.kind === 'hole' && typeof d.surface === 'number'
           && typeof d.hole === 'number') {
         (deadHoles[d.surface] = deadHoles[d.surface] || {})[d.hole] = true;
@@ -1854,13 +1914,15 @@
         deltaCapped = true;
         capReason = 'negative-weight floor (-1u; no stored erosion bound)';
       }
+      var filledRule = opts.filledRule !== undefined ? opts.filledRule
+        : (/filled/.test(variant) ? FILLED_RULE : null);
       if (delta !== 0) {
         var attempt = delta;
         var applied = null;
         var lastReason = null;
         var baseArea = inkArea(master);
         for (var tries = 0; tries < 7 && applied === null; tries++) {
-          var res = offsetMaster(master, attempt, opts.protectDots);
+          var res = offsetMaster(master, attempt, opts.protectDots, filledRule);
           if (res.master) {
             // Erosion guard: a negative delta that annihilates most of
             // the ink (a 2u Lucide band erodes to nothing at -1u) is a
@@ -2072,6 +2134,8 @@
     _applyOpsz: applyOpsz,
     _applyMatrix: applyMatrix,
     _containMaster: containMaster,
+    _holeRole: holeRole,
+    _FILLED_RULE: FILLED_RULE,
     _masterBounds: masterBounds,
     _normalizeWashGeometry: normalizeWashGeometry,
     _defaults: { ink: DEFAULT_INK, wash: DEFAULT_WASH,
