@@ -4,3 +4,5 @@ dist/
 renders/
 __pycache__/
 *.pyc
+# also a symlink named node_modules (worktrees share one install)
+node_modules
