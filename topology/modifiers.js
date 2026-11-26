@@ -34,7 +34,12 @@
   var SMALL_DETAIL_STROKES = 2; // a loop narrower than 2 strokes is detail
   var COVER_FRACTION = 0.5;     // a loop half inside a knockout is covered
   var DEFAULT_MARGIN = 1;      // u; marks keep the base icon's own padding
-  var FLIP_RATIO = 1.5;        // slash flips when its cut removes 1.5x more ink
+  // A disc badge leaves the bottom-right only when its knockout there would
+  // cut at least DISC_MOVE_SHARE of the glyph's ink and another corner cuts
+  // under DISC_CORNER_RATIO of that (fit to 35 shipped badges).
+  var DISC_MOVE_SHARE = 0.4;
+  var DISC_CORNER_RATIO = 0.25;
+  var FLIP_RATIO = 2.4;        // slash flips when its cut removes 2.4x more ink (fit to 58 shipped slashes)
   var MIN_FRAGMENT_PX2 = 0.25; // leftover pieces under 0.25 px² are specks
   var MAX_SLIVER_RECTS = 256;  // perf cap for sliver removal
   var idCounter = 0;
@@ -205,6 +210,23 @@
       // Top-right corner, two units in from the frame, on whole pixels.
       var cx = (GRID - 2) - r, cy = 2 + r;
       g = { kind: 'dot', cx: cx, cy: cy, r: r, gap: gap, knockoutR: r + gap };
+    } else if (GLYPHS[modifier] && opts.overlayStyle === 'disc') {
+      // Production-library badge (GR12, measured on 35 drawn plus/check
+      // badges): a filled disc in the bottom-right corner, touching the
+      // frame; the mark is knocked out of the disc; the base glyph is
+      // trimmed one base stroke around the disc. Mark arm 0.65 R, mark
+      // stroke 0.29 R.
+      var R = Math.round((opts.discRadius || 6) * px) / px;
+      var corner = opts._discCorner || 'br';
+      var dcx = corner[1] === 'r' ? GRID - R : R, dcy = corner[0] === 'b' ? GRID - R : R;
+      var armD = Math.round(0.65 * R * px * 2) / (px * 2);
+      var wD = fitStrokeWidth(opts.discMarkStroke || 0.29 * R, size);
+      g = { kind: 'disc', cx: dcx, cy: dcy, r: R, gap: gap, knockoutR: R + gap,
+            width: wD, cap: 'round', arm: armD,
+            strokes: GLYPHS[modifier].map(function (line) {
+              return line.map(function (p) { return [dcx + p[0] * armD, dcy + p[1] * armD]; });
+            }) };
+      MARGIN = 0;                        // the disc touches the frame by convention
     } else if (GLYPHS[modifier]) {
       var armFit = Math.max(1, Math.round((opts.overlayArm || 3) * px)) / px;
       var make = function (arm) {
@@ -246,7 +268,7 @@
 
   // Visible bounds of a modifier mark (caps and dot included).
   function markBounds(g) {
-    if (g.kind === 'dot') {
+    if (g.kind === 'dot' || g.kind === 'disc') {
       return [g.cx - g.r, g.cy - g.r, g.cx + g.r, g.cy + g.r];
     }
     var all = [];
@@ -429,6 +451,24 @@
         g.flags.push({ code: 'slash-flipped' });
       }
     }
+    // Disc badges sit in the bottom-right corner unless the glyph's ink is
+    // there (see DISC_MOVE_SHARE): then the corner whose knockout removes
+    // the least ink (top-right, bottom-left, top-left on ties).
+    if (g.kind === 'disc' && !opts.discCorner) {
+      var dl2 = opts.directionLoops || loops;
+      var inkAt = function (c) {
+        return raster.knockedInk(dl2, geometry(modifier, stroke, baseStroke, size, Object.assign({}, opts, { _discCorner: c })), size);
+      };
+      var total = raster.knockedInk(dl2, { kind: 'dot', cx: 12, cy: 12, knockoutR: 40 }, size);
+      var br = inkAt('br'), best = 'br', bestInk = br;
+      ['tr', 'bl', 'tl'].forEach(function (c) { var k = inkAt(c); if (k < bestInk - 1e-9) { best = c; bestInk = k; } });
+      if (best !== 'br' && br >= DISC_MOVE_SHARE * total && bestInk < DISC_CORNER_RATIO * br) {
+        g = geometry(modifier, stroke, baseStroke, size, Object.assign({}, opts, { _discCorner: best }));
+        g.flags.push({ code: 'badge-moved', corner: best });
+      }
+    } else if (g.kind === 'disc' && opts.discCorner !== 'br') {
+      g = geometry(modifier, stroke, baseStroke, size, Object.assign({}, opts, { _discCorner: opts.discCorner }));
+    }
     out.geometry = g;
     out.bounds = markBounds(g);
     out.flags = g.flags.concat(flagsFor(modifier, g, loops, stroke));
@@ -470,7 +510,16 @@
     }
     g.extra = extra;
     var knock, mark;
-    if (g.kind === 'dot') {
+    if (g.kind === 'disc') {
+      knock = '<circle cx="' + round2(g.cx) + '" cy="' + round2(g.cy)
+        + '" r="' + round2(g.knockoutR) + '" fill="black"/>' + rectsSVG(extra);
+      var discLine = 'stroke-linecap="round" stroke-linejoin="round"';
+      mark = '<mask id="' + id + '-d" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">'
+        + '<circle cx="' + round2(g.cx) + '" cy="' + round2(g.cy) + '" r="' + round2(g.r) + '" fill="white"/>'
+        + lineSVG(g.strokes, g.width, 'stroke="black" ' + discLine) + '</mask>'
+        + '<circle cx="' + round2(g.cx) + '" cy="' + round2(g.cy) + '" r="' + round2(g.r)
+        + '" fill="' + escAttr(colors.badge || ink) + '" mask="url(#' + id + '-d)"/>';
+    } else if (g.kind === 'dot') {
       knock = '<circle cx="' + round2(g.cx) + '" cy="' + round2(g.cy)
         + '" r="' + round2(g.knockoutR) + '" fill="black"/>' + rectsSVG(extra);
       mark = '<circle cx="' + round2(g.cx) + '" cy="' + round2(g.cy)
