@@ -395,6 +395,26 @@ The outer silhouette moves by `silhouette` × delta, and `silhouette` = 1: the d
 - **Open:** sharp (square-cap) generated marks may need to be
   master-driven instead of generated.
 
+### GR14 — Small-size live area
+
+- **Intent / impact:** at 12, 16 and 20px, icons use the frame the way hand-drawn small masters do. The padding shrinks and the drawing grows, so small icons read larger and their interiors (a battery's level, a card's stripe) stay readable.
+- **Data:** 2,600+ hand-drawn small masters of a production library, each compared with its own 24px master. The drawing grows **uniformly**: ×1.2 at 12px (padding goes to 0), ×1.143 at 16px, ×1.111 at 20px, with the median aspect change exactly 1.0 for landscape, portrait and square keylines alike. When the long axis reaches the frame, it stops there and the short axis does not keep growing. The hand-drawn batteries at 16px are 1.04× wider and 0.98× as tall as at 24px.
+- **Behavior:** below 24px, `SVGIcon` grows the drawing about its centre by the size's factor (linear between the measured sizes). GR6 containment then keeps it inside the frame and on the pixel grid. Options:
+  - `liveArea: 'uniform'`: the default;
+  - `'short-axis'`: the short axis keeps growing to the factor once the long axis hits the frame. This is Cindy's battery idea, and an opt-in per glyph;
+  - `false`: no growth.
+- **Measured with the renderer** (400 wide or tall hand-drawn glyphs, overlap of the generated small variant with the hand-drawn small master):
+
+| Size | No growth | GR14 uniform | Short axis keeps growing |
+|---|---|---|---|
+| 12px (207 variants) | 0.533 | **0.670** | 0.654 |
+| 16px (399 variants) | 0.582 | **0.656** | 0.648 |
+
+  - **Short-axis growth:** it helps some glyphs (a credit card at 16px: 0.69 → 0.78). It hurts the batteries (battery 10 at 16px: 0.57 → 0.48), because the hand-drawn batteries do not grow vertically, so it stays an opt-in.
+  - **Remaining gap:** the hand-drawn small masters also use thinner strokes than GR9's small-size compensation. That gap is GR9's to close.
+- **Interior readability:** an interior feature narrower than 1px at the target size is a GR9 death. GR14 only grows the drawing; it never shrinks an interior.
+- **Tests:** `test/rules/gr14-live-area.test.js` checks the factors, the 1.2 growth with the aspect kept, a wide glyph stopping at the frame (with short-axis growing further), and every Lucide glyph inside the frame at 12 and 16px.
+
 ### GR15 — Value axes (level, progress, rating)
 
 - **Intent and user impact:** a battery, a signal fan or a volume speaker shows any value, not only the shipped steps. Products pass a number instead of picking one of 28 icon names, and assistive technology hears the value.
