@@ -302,6 +302,50 @@ The outer silhouette moves by `silhouette` × delta, and `silhouette` = 1: the d
 - **Tests:** `test/rules/gr11-frame-animation.test.js`. Demo:
   `topology/animated-icons-demo.html`.
 
+
+**Lottie import (compile to CSS, no player).** Cindy: "We should consume and convert lottie into a format that includes animation deltas and frames." Also: "I don't think we need a special renderer for keyframes." `topology/lottie-import.js` (`TopoLottie.compile(json, {name, morph, title})`) turns a Lottie file into static SVG at the rest frame plus native CSS `@keyframes`:
+
+| Lottie | Compiles to |
+|---|---|
+| Layer and group transforms (anchor, position, scale, rotation), opacity | `transform` / `opacity` keyframes, with the same function list at every key so the browser interpolates numbers; per-key `cubic-bezier` easing and hold keys as `step-end` |
+| Trim paths | `stroke-dasharray` / `stroke-dashoffset` on `pathLength="100"`; butt caps at a zero-length key, so no stray dot shows |
+| Fill and stroke colours | colour roles `var(--icon-ink)` / `var(--icon-secondary)` as CSS properties (never presentation attributes) |
+| Stroke width | `calc(w × var(--icon-stroke-scale))`, so it follows the weight axis |
+| Path morphs (`sh` keyframes) | **topology frames, never CSS `d`** (WebKit does not animate `d`). Lottie keeps the vertex count across keys, so frames come from the vertices: precomputed frames shown by CSS (`morph: 'frames'`, a registered `--f` integer property), or vertex keys for a tiny runtime that computes each frame once and caches it (`morph: 'runtime'`, `TopoLottie.play`) |
+| In/out points; one level of parenting | `visibility` keyframes; a wrapping group |
+| Expressions · images · precomps · text · masks · mattes · time remap · repeaters · merge paths · round corners · skew · 3D | **reported**, each with its handling: bake in After Effects, flatten in the source, or reject |
+
+**Evidence:** 5 MIT icon animations (useAnimations: check circle, heart, menu, play/pause, loading), compared with lottie-web in Chrome at 0/25/50/75/100% (`scripts/lottie-compare-page.js`).
+- **Pixel overlap:** mean 0.869. Identical shapes score 0.89 here because of subpixel placement.
+- **At that ceiling:** 18 of 25 frames are within 0.02 of it. Below it:
+  - heart at 0–50% (0.83–0.85), where the outline antialiases differently;
+  - check-circle at 25% (0.70), where the arc grows with butt caps for half a key;
+  - loading at 25–75% (0.71–0.84), where a short dash cap remains.
+- **Bytes** (gzip, per icon): Lottie JSON 446–602 B; compiled SVG+CSS 766–1,217 B. The compiled form needs no player, while lottie-web's SVG player is 62 KB gzip.
+- **Morph tracks:** frames mode is 988–1,217 B; runtime mode is 714–937 B and costs 0.003 ms to compute a frame (0.0001 ms cached).
+- **Main-thread JS per frame:** CSS 0; lottie-web 0.02–0.04 ms per instance. A forced seek plus style recalculation (test runners) costs 0.12–0.19 ms.
+
+**What a production library's animations import as:** the brand logo animations are PNG frame sequences (72 image layers), so they are rejected. An illustration uses masks and merge paths, which are flagged. Neither is an icon animation.
+
+**Runtime checklist** (what a Lottie player had to own; each item and how it is handled here):
+
+| Concern | Handling | Test |
+|---|---|---|
+| Lazy-load the player | no player to load; the CSS ships with the icon | — |
+| SSR placeholder, no layout shift | the static SVG is the rest frame at a fixed `width`/`height` | `compile` output |
+| `prefers-reduced-motion` | `animation:none` holds the rest frame; morph frames swap back to the rest path | `test/lottie-import.test.js` |
+| Viewport pause | `TopoLottie.pauseOffscreen(el)` pauses off-screen icons (IntersectionObserver) | — |
+| Loop semantics | one iteration by default, as in Lottie; `--icon-anim-iterations` | test |
+| Sizing | `viewBox` from the composition; `size` option; CSS sizing | — |
+| Accessibility | `title` gives one labelled `role="img"` element; otherwise `aria-hidden` | test |
+| Theme and dark mode | colour roles and the weight scale are CSS properties; no `darkSrc` swap | test |
+| Imperative controls | `TopoLottie.controls(el)`: play, pause, seek, speed, segment, reverse, finished (Web Animations API) | — |
+| Deterministic first frame | static markup is the rest frame; tests seek or set `animation:none` | — |
+| CSP | no `eval`, no inline script; CSS only | — |
+| Motion tokens | `--icon-anim-duration` (default: the file's own duration) | test |
+| Interruptible transitions | `controls.reverse()` from the current time; `segment(from, to)` | — |
+| Concurrent instances | CSS animations run no script; only `morph: 'runtime'` icons run requestAnimationFrame, and each computes a frame once | — |
+
 ### GR12 — Generated modifiers
 
 - **Intent / impact:** "off", badge, plus/minus/check/x and level
