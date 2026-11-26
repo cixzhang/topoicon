@@ -472,6 +472,37 @@ A **parameter vector** names the variant: style, weight, roundness, size, value 
 - **Where it pays** (production library, 50 glyphs, exact path data, measured with the experiment's transforms): 57.3 → 54.1 KB at 2 weights and 125.3 → 102.3 KB at 5 weights. The packager measures the real numbers with the transforms the runtime uses.
 - **What remains drawn:** about 6 of 10 masters per glyph, mostly filled styles and the extreme weights. 4 of 50 glyphs need none.
 
+### Axes are typed functions owned by the icon set
+
+Cindy: "in the new format, icon set wise things like weight are functions that take a value that matches its prop type and returns transforms and deltas per icon. Then weight becomes a concern of the icon set or icon which defines the props and the behavior keeping the base icon lightweight and flexible while still enabling fully themeable icons."
+
+- **Axis:** a typed function `apply(value: T, glyph, ctx) → {transforms, deltas}`.
+  - The transforms are named steps from the stage table below: `offset`, `round`, `scale`, `pixel`, `css`.
+  - The deltas are drawn masters the glyph keeps at that value (`{variant: "outline@700"}`).
+  - Code: `topology/icon-set.js`. Types: `types/icon-set.d.ts`.
+- **Ownership:**
+  - An **icon set** declares its axes: name, value type (an enum of values, or a number range), default, and the function.
+  - A **glyph** stays light (topology and roles). It may add its own axes (GR15, e.g. battery `level`) and its own deltas at given values (`glyph.deltas["weight=600"]`).
+- **Typing:** `SetIcon` props are the base props, plus the set's axes, plus the glyph's own axes.
+  - In the standard set, `weight` is `300 | 400 | 500 | 600 | 700`, so `weight={650}` is a type error. In the mono set it is any `number`.
+  - `level` is allowed on a battery and is an error on a bell (`types/test/icon-set.test.ts`).
+- **Theming:** a theme supplies axis values (tokens or CSS properties). It may also swap an axis implementation with `withAxis(set, "weight", brandWeight)`, which can change the value type. No glyph changes.
+- **Two sets prove the swap.** They share the same glyphs and differ only in their weight axis:
+  - **standard:** the font-matched stroke; drawn masters are deltas at their weights (GR1, GR5); filled glyphs use the filled rule.
+  - **mono:** the stroke is proportional to weight (2u at 500), applied as one uniform offset on every loop, dots and knockouts included. It takes any value from 100 to 900 and uses no drawn masters.
+
+  The same bell renders differently at weight 700, and the base glyph is unchanged (`test/icon-set.test.js`).
+
+| Today | Becomes |
+|---|---|
+| Weight (GR4, GR5, filled rule; drawn masters at a weight) | set axis `weight`: an offset transform, or a delta |
+| Roundness (GR10) | set axis `roundness` |
+| Pixel grid (GR16) | set axis `pixelGrid` |
+| Level, progress, rating (GR15) | glyph axes (battery `level`), written as CSS properties |
+| Optical size, live area (GR9, GR14) | the base `size` prop for now; a set axis next |
+| Slash, badge, plus/check (GR12) | a set axis `modifier` next (they still work on the emitted SVG) |
+| Colour roles (GR13), animation time (GR11) | theme tokens and a time axis; no geometry |
+
 ### Stage order (fixed)
 
 | Stage | Transform (rule) | Parameters | Notes |
