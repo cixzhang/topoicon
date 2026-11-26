@@ -46,6 +46,7 @@ pre{background:#f5f6f7;padding:8px 10px;border-radius:6px;font-size:12px;overflo
 <script>/*ANIMATOR*/</script>
 <script>/*ROLES*/</script>
 <script>/*SHARP*/</script>
+<script>/*COLORROLES*/</script>
 <script>/*PIXEL*/</script>
 
 <script>
@@ -55,7 +56,6 @@ const STEM = __STEMS__, EXACT = {}, SCORE = __SCORE__;
 // (a badge, a check, a fill level, rain). Other variants and morph frames
 // inherit the role by position (a surface whose centre lies in a tagged
 // surface's box).
-const SECONDARY = {'circle-dot': [1], 'bell-dot': [1], 'user-plus': [2], 'cloud-rain': [1, 2, 3], 'battery-medium': [1, 2], 'map-pin': [1], 'message-circle-plus': [1], 'calendar-plus': [1], 'folder-check': [1], 'mail-check': [1], 'shield-check': [1], 'lock-keyhole': [1]};
 const bytes = Uint8Array.from(atob('__MODEL__'), c => c.charCodeAt(0));
 const t0 = performance.now();
 const MODEL = TopoV3.decodeModel(TopoV3.parse(bytes));
@@ -245,18 +245,29 @@ function rolesOverlay(master) {
   });
   return o;
 }
-const boxesCache = {};
-function secondaryBoxes(name) {
-  if (boxesCache[name] !== undefined) return boxesCache[name];
-  const idx = SECONDARY[name]; if (!idx) return (boxesCache[name] = null);
-  const o = MODEL.icons[name].variants.outline;
-  return (boxesCache[name] = idx.map(i => { const b = bbox(o.surfaces[i].outer); return [b[0] - 0.6, b[1] - 0.6, b[2] + 0.6, b[3] + 0.6]; }));
+// GR13 colour roles from the iconographic roles (topology/color-roles.js):
+// primary = the main body; secondary = modifiers, small marks and interior
+// detail; an authored surface role always wins. Roles are computed per
+// master, so they follow morph frames too.
+const rolesCache = {};
+function colorRoles(name, master, filled) {
+  const key = master === MODEL.icons[name].variants.outline ? name + ':o' : master === MODEL.icons[name].variants.filled ? name + ':f' : null;
+  if (key && rolesCache[key]) return rolesCache[key];
+  const authored = master.surfaces.map(sf => sf.role);
+  const r = TopoColorRoles.assign(master, {stroke: 2, filled, authored});
+  if (key) rolesCache[key] = r;
+  return r;
 }
-function splitRoles(name, master) {
-  const boxes = secondaryBoxes(name); if (!boxes) return null;
+function hasSecondary(name) {
+  const r = colorRoles(name, MODEL.icons[name].variants.outline, false);
+  return r.roles.includes('secondary');
+}
+function splitRoles(name, master, filled) {
+  const r = colorRoles(name, master, filled);
   const prim = [], sec = [];
-  for (const sf of master.surfaces) { const b = bbox(sf.outer), c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
-    (boxes.some(x => c[0] >= x[0] && c[0] <= x[2] && c[1] >= x[1] && c[1] <= x[3]) ? sec : prim).push(sf); }
+  master.surfaces.forEach((sf, i) => (r.roles[i] === 'secondary' ? sec : prim).push(sf));
+  // a filled glyph whose mark is a knockout: paint the knockout itself
+  r.knockouts.forEach(k => sec.push({outer: master.surfaces[k.surface].holes[k.hole].slice().reverse(), holes: []}));
   if (!sec.length || !prim.length) return null;
   return [Object.assign({}, master, {surfaces: prim}), Object.assign({}, master, {surfaces: sec})];
 }
@@ -265,7 +276,7 @@ function iconSvg(name) {
   const t = performance.now();
   const wKey = (fillT === 0 ? 'outline' : fillT === 1 ? 'filled' : null);
   // GR1: an exact master exists at this coordinate (24px, a master weight, no rounding).
-  if (wKey && size === 24 && S.round === 0.5 && S.weight % 100 === 0 && EXACT[name] && EXACT[name][wKey + '@' + S.weight] && !(S.duo && SECONDARY[name])) {
+  if (wKey && size === 24 && S.round === 0.5 && S.weight % 100 === 0 && EXACT[name] && EXACT[name][wKey + '@' + S.weight] && !(S.duo && hasSecondary(name))) {
     const paths = EXACT[name][wKey + '@' + S.weight].map(p => `<path d="${p.d}" fill-rule="${p.rule}"/>`).join('');
     times.push(performance.now() - t);
     return {svg: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${ink}" aria-hidden="true">${paths}</svg>`, exact: true};
@@ -291,7 +302,7 @@ function iconSvg(name) {
     times.push(performance.now() - t);
     return {svg: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" shape-rendering="crispEdges" aria-hidden="true"><path d="${r.d}" fill="${ink}"/></svg>`, exact: false};
   }
-  const parts = S.duo ? splitRoles(name, master) : null;
+  const parts = S.duo ? splitRoles(name, master, fillT === 1) : null;
   if (parts) {
     const one = (m, color) => R.SVGIcon({icon: {variants: {outline: m}}, variant: 'outline', weight: weightArg, size: 24, colors: {ink: color}}).svg;
     const a = one(parts[0], ink), b = one(parts[1], S.wash);

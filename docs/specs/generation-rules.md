@@ -591,6 +591,22 @@ already very small. Private product slices run locally with
 - **Invariants:** a master without roles emits one ink path, exactly as before. A role never changes geometry.
 - **Flags:** a morph frame where a secondary surface merges with a primary one (the role is ambiguous), and a filled variant whose secondary parts are knocked out instead of separate.
 - **Format:** v4 extension bit 2 (one byte per surface); the exact path flags byte bit 1.
+- **Automatic roles** (`topology/color-roles.js`, `TopoColorRoles.assign`). The iconographic roles choose the colour roles; SF Symbols' hierarchical and palette layering is the reference. An authored role always wins.
+  - **Primary:** the main body, the surface with the most ink.
+  - **Secondary:**
+    - interior detail inside the main body's hole (a check in a circle, text lines, level bars);
+    - modifiers in the GR12 zone, the right side of the frame (a plus, a check, a badge);
+    - small marks with less than half the body's ink (dots, rain).
+  - **Part of the body:** a single small part next to the body on its centre line (a bell's clapper, a battery's terminal) stays primary.
+  - **Ambiguous:** two parts of comparable mass and nothing smaller. The glyph stays one colour and is flagged for an authored role.
+  - **Filled glyphs:** a glyph whose mark is a knockout (a check cut into a disc, a keyhole) lists it in `knockouts`, and the emitter paints that knockout in the secondary colour.
+  - **Morph frames:** roles are computed per master, so they follow morph frames.
+- **Measured** on Lucide:
+  - the 12 former hand tags in the demo: 12 of 12 glyphs, 30 of 30 surfaces;
+  - 20 glyphs it was not tuned on, judged by eye: 19 right; the miss is camera-off, where the slash is merged with the body;
+  - over all 2,410 glyphs: 1,398 get a secondary part, and 301 are ambiguous and stay one colour.
+  - The demo no longer has a hand-tag list.
+- **Tests:** `test/rules/gr13-color-roles.test.js` checks the hand tags, the untuned glyphs, the ambiguous flag, the authored override and filled knockouts.
 
 ## Tests and observation
 
