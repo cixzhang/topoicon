@@ -1729,6 +1729,30 @@
     return [k, b0 - a0 * k];
   }
 
+  // GR14 growth factor of the live area at a size (px), from the drawn
+  // small masters; linear between the measured sizes, 1 at 24px and above.
+  var LIVE_AREA = [[12, 1.2], [16, 1.143], [20, 1.111], [24, 1]];
+  function liveAreaFactor(size) {
+    if (size <= LIVE_AREA[0][0]) return LIVE_AREA[0][1];
+    for (var i = 1; i < LIVE_AREA.length; i++) {
+      var a = LIVE_AREA[i - 1], b = LIVE_AREA[i];
+      if (size <= b[0]) return a[1] + (b[1] - a[1]) * (size - a[0]) / (b[0] - a[0]);
+    }
+    return 1;
+  }
+
+  function liveAreaMatrix(master, size, mode, margin) {
+    var f = liveAreaFactor(size);
+    if (f <= 1) return { matrix: null, factor: 1 };
+    var b = masterBounds(master), room = 24 - 2 * margin;
+    var w = Math.max(b[2] - b[0], 1e-9), h = Math.max(b[3] - b[1], 1e-9);
+    var kx = Math.min(f, room / w), ky = Math.min(f, room / h);
+    if (mode !== 'short-axis') kx = ky = Math.min(kx, ky);
+    var cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    // grow about the glyph's centre; containment (d2) then moves it inside
+    return { matrix: [kx, 0, 0, ky, cx * (1 - kx), cy * (1 - ky)], factor: f, scale: [kx, ky] };
+  }
+
   function containMaster(master, size, margin, pixelSnap) {
     var b = masterBounds(master), px = 24 / size;
     // at 24px the 24u grid is the drawn masters' own grid: snap only when asked
@@ -2045,6 +2069,22 @@
       }
     }
 
+    // (d1) Small-size live area (GR14): below 24px the drawn small masters
+    // remove padding and grow the drawing uniformly (12px x1.2, 16px x1.143,
+    // 20px x1.111, measured on 2,600+ hand-drawn small masters). The aspect
+    // stays; containment (d2) then clamps the long axis at the frame.
+    // opts.liveArea: 'uniform' (default), 'short-axis' (the short axis keeps
+    // growing when the long one hits the frame; an opt-in per glyph), or false.
+    var liveArea = null;
+    if (size < GRID && opts.liveArea !== false && master.surfaces.length) {
+      liveArea = liveAreaMatrix(master, size, opts.liveArea || 'uniform', opts.safeMargin || 0);
+      if (liveArea.matrix) {
+        master = applyMatrix(master, liveArea.matrix);
+        washLoops = washLoops.map(function (l) { return applyMatrixToLoop(l, liveArea.matrix); });
+      }
+      if (liveArea.flag) warnings.push(liveArea.flag);
+    }
+
     // (d2) Containment and pixel precision (GR6): always the last geometric
     // stage. Ink must stay inside the safe area (the frame minus
     // opts.safeMargin, default 0, the margin drawn masters use). When it
@@ -2080,6 +2120,7 @@
       svg: svg,
       bounds: master.surfaces.length ? masterBounds(master) : null,
       containment: contained,
+      liveArea: liveArea,
       warnings: warnings,
       variant: variant,
       requestedVariant: requestedVariant,
@@ -2134,6 +2175,7 @@
     _applyOpsz: applyOpsz,
     _applyMatrix: applyMatrix,
     _containMaster: containMaster,
+    _liveAreaFactor: liveAreaFactor,
     _holeRole: holeRole,
     _FILLED_RULE: FILLED_RULE,
     _masterBounds: masterBounds,
