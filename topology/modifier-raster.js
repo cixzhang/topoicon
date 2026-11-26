@@ -12,7 +12,7 @@
  *   r.pitch     // sample size in u
  *
  * knock: { kind: 'strokes', strokes, knockoutWidth, cap }
- *      | { kind: 'dot', cx, cy, knockoutR }
+ *      | { kind: 'dot' | 'disc', cx, cy, knockoutR }
  *      , optional extra: [[x0, y0, x1, y1], ...] rectangles also knocked out.
  *
  * Dependency-free. Browser global TopoModifierRaster, Node module.exports.
@@ -51,7 +51,7 @@
       }
       return false;
     };
-    if (knock.kind === 'dot') {
+    if (knock.kind === 'dot' || knock.kind === 'disc') {
       var r2 = knock.knockoutR * knock.knockoutR;
       return function (x, y) {
         var dx = x - knock.cx, dy = y - knock.cy;
@@ -78,7 +78,7 @@
 
   function knockBounds(knock) {
     var b;
-    if (knock.kind === 'dot') {
+    if (knock.kind === 'dot' || knock.kind === 'disc') {
       b = [knock.cx - knock.knockoutR, knock.cy - knock.knockoutR,
            knock.cx + knock.knockoutR, knock.cy + knock.knockoutR];
     } else {

@@ -632,6 +632,28 @@ regression ceiling instead, because stroke-authored SVG modules are
 already very small. Private product slices run locally with
 `--baseline-dir` and `--slice`.
 
+
+**Measured against a production library's drawn variants** (58 slash glyphs, 35 plus/check badge glyphs, outline 500; overlap = intersection over union of the rendered pixels):
+
+- **Slash angle:** always 45°. The median deviation is 0.0°, and fitting the glyph's live-area diagonal instead is worse (median 3.7° off). Slash angle has no correlation with the glyph's aspect (r = −0.17). The "leans toward an X" look comes from the **direction**: 54 of 58 run top-left to bottom-right; the glyphs that flip (moon crescent, phone handset) run along the other diagonal, so the slash crosses them in an X. Circle is the ⊘ convention.
+- **Direction rule:** the slash flips when the top-left cut removes `FLIP_RATIO` = **2.4×** the ink of the other cut. This was 1.5, which flipped 8 glyphs the library does not flip. The new value matches 56 of 58; the misses are circle (convention) and one measurement artefact.
+- **Length:** the bar's round cap ends 0.8u from the frame (median; p10 0.7u, p90 1.3u). Our cap ends 1.0u from it; the difference is inside the half-pixel snap.
+- **Badge convention (`overlayStyle: 'disc'`):**
+  - **Disc:** a solid disc of radius 6u, a quarter of the frame, in the bottom-right corner and touching the frame.
+  - **Mark:** the plus or check is knocked out of the disc, with an arm of 0.65 R and a stroke of 0.29 R.
+  - **Base trim:** the base glyph is trimmed one base stroke (2u) around the disc, with rounded cut ends.
+  - **Corner:** the disc moves only when its knockout in the bottom-right would cut at least 40% of the glyph's ink (`DISC_MOVE_SHARE`). It then goes to the corner that cuts the least, if that cuts under 25% as much (`DISC_CORNER_RATIO`). This matches 34 of 35 placements; the miss is camcorder, which the library puts bottom-left.
+  - `'strokes'` stays the default for stroke sets (Lucide).
+- **Overlap with the shipped variants:**
+
+| | Before | After |
+|---|---|---|
+| Slash, mean (median) | 0.887 (0.980) | **0.947** (0.981) |
+| Badges, mean (median) | 0.499 (0.500) | **0.876** (0.920) |
+
+  - **Worst remaining:** badges on camcorder (the corner), smart glasses and location pin. There, the drawn variant also redraws the base around the badge.
+  - **Tests:** `test/rules/gr12-disc-badge.test.js`.
+
 ### GR13 — Colour roles (duotone)
 
 - **Intent and user impact:** a theme paints the secondary parts of an icon (a badge, a check, a level, rain) in a second colour without a separate icon file. Users see the same glyph with the emphasis the theme wants.
