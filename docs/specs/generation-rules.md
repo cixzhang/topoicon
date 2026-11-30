@@ -696,6 +696,14 @@ regression ceiling instead, because stroke-authored SVG modules are
 already very small. Private product slices run locally with
 `--baseline-dir` and `--slice`.
 
+**Per-glyph bytes.** The target is that shipping every variant of an icon
+costs about what its one default SVG costs today (ratio 1.0).
+`python3 scripts/glyph-bytes.py --masters <manifest> --package <dir>`
+reports, per glyph, gzip bytes of the default SVG, today's full SVG set,
+the glyph's package slice, its anchors (with and without topology) and
+its one base path, each divided by the default SVG. Shared code is
+reported once. Private sets run locally; nothing private is committed.
+
 
 **Measured against a production library's drawn variants** (58 slash glyphs, 35 plus/check badge glyphs, outline 500; overlap = intersection over union of the rendered pixels):
 
