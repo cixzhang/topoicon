@@ -30,7 +30,8 @@ const rendererPath = arg('--renderer', 'topology/renderer.js');   // compare ano
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const page = `<!doctype html><meta charset=utf-8><body><script>${read('topology/v3-decoder.js')}</script>
 <script>${read(rendererPath)}</script><script>${read('topology/animator.js')}</script>
-<script>${fs.existsSync(path.join(ROOT, 'topology/icon-cache.js')) ? read('topology/icon-cache.js') : ''}</script><script>
+<script>${fs.existsSync(path.join(ROOT, 'topology/icon-cache.js')) ? read('topology/icon-cache.js') : ''}</script>
+<script>${read('topology/modifier-raster.js')}</script><script>${read('topology/modifiers.js')}</script><script>${read('topology/pixel.js')}</script><script>
 const bytes = Uint8Array.from(atob('${fs.readFileSync(modelPath).toString('base64')}'), c => c.charCodeAt(0));
 let t0 = performance.now();
 const M = TopoV3.decodeModel(TopoV3.parse(bytes)), R = TopoRenderer, A = TopoAnimator;
@@ -49,6 +50,52 @@ const CASES = {
   exact: (ic) => R.SVGIcon({icon: {variants: {outline: Object.assign({}, ic.variants.outline,
     {exact: [{rule: 'nonzero', d: 'M4 4h16v16H4z'}]})}}, variant: 'outline'}),
 };
+// Every other morph, measured the same way (one whole render per sample).
+// A modifier render includes the base icon render (compare with plain).
+Object.assign(CASES, {
+  roundness: (ic) => R.SVGIcon({icon: ic, variant: 'outline', roundness: 1}),
+  filled_weight: (ic) => R.SVGIcon({icon: ic, variant: ic.variants.filled ? 'filled' : 'outline', weight: 0.25}),
+  slash: (ic) => TopoModifiers.render({renderer: R, icon: ic, modifier: 'slash'}),
+  badge: (ic) => TopoModifiers.render({renderer: R, icon: ic, modifier: 'badge'}),
+  plus_disc: (ic) => TopoModifiers.render({renderer: R, icon: ic, modifier: 'plus', overlayStyle: 'disc'}),
+  pixel_grid: (ic) => TopoPixel.pixelate(ic.variants.outline, {grid: 12}),
+});
+// Reference floor for a morph that is per-point arithmetic on build-time
+// data (the weight-as-modulation design: p' = p + n * miter * d with the
+// vertex normal n and miter factor precomputed). Not a shipped transform:
+// the precompute runs once per icon outside the timing; a sample is the
+// apply step plus emit.
+const pointData = new Map();
+function precomputeNormals(ic) {
+  const loops = [];
+  for (const s of ic.variants.outline.surfaces) { loops.push([s.outer, 1]); for (const h of s.holes) loops.push([h, -1]); }
+  return loops.map(([pts, sign]) => {
+    const n = pts.length, xy = new Float64Array(2 * n), nm = new Float64Array(2 * n);
+    let area = 0; for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+    const sg = (area < 0 ? 1 : -1) * sign;
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+      let ax = p[0] - a[0], ay = p[1] - a[1], bx = b[0] - p[0], by = b[1] - p[1];
+      const la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1;
+      const n1x = ay / la, n1y = -ax / la, n2x = by / lb, n2y = -bx / lb;
+      let mx = n1x + n2x, my = n1y + n2y; const ml = Math.hypot(mx, my) || 1; mx /= ml; my /= ml;
+      const miter = Math.min(4, 1 / Math.max(0.25, mx * n1x + my * n1y));
+      xy[2 * i] = p[0]; xy[2 * i + 1] = p[1]; nm[2 * i] = sg * mx * miter; nm[2 * i + 1] = sg * my * miter;
+    }
+    return {xy, nm, n};
+  });
+}
+CASES.point_apply = (ic) => {
+  let data = pointData.get(ic); if (!data) { data = precomputeNormals(ic); pointData.set(ic, data); }
+  const d = 0.25 / 2, loops = [];
+  for (const {xy, nm, n} of data) { const pts = new Array(n); for (let i = 0; i < n; i++) pts[i] = [xy[2 * i] + nm[2 * i] * d, xy[2 * i + 1] + nm[2 * i + 1] * d]; loops.push(pts); }
+  return R._loopsToD ? R._loopsToD(loops) : loops.length;
+};
+// Slow cases sample fewer icons (n in the report) so the run stays short.
+for (const k of ['slash', 'badge', 'plus_disc']) CASES[k].limit = 40;
+CASES.pixel_grid.limit = 20;
+// Emit alone: decoded loops to path data (the floor under every render).
+if (R._loopsToD) CASES.emit = (ic) => { const loops = []; for (const s of ic.variants.outline.surfaces) { loops.push(s.outer); for (const h of s.holes) loops.push(h); } return R._loopsToD(loops); };
 const cache = window.TopoIconCache ? TopoIconCache.create({renderer: R}) : null;
 if (cache) CASES.cache_hit = (ic) => cache.render({icon: ic, variant: 'outline', weight: 0.25});
 // A page: 100 icon instances drawn from 25 distinct (glyph, axis values)
@@ -155,8 +202,9 @@ window.__page = () => {
   return out;
 };
 function run() {
-  const res = {};
+  const res = {}, allNames = names;
   for (const [k, fn] of Object.entries(CASES)) {
+    const names = fn.limit ? allNames.slice(0, fn.limit) : allNames;
     for (const n of names) fn(M.icons[n], n);                  // warm-up
     const t = [];
     // timer resolution is coarse (0.1 ms when not cross-origin isolated), so one
