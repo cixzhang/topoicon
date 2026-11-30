@@ -65,3 +65,37 @@ test('the shared cache returns the same result for repeat instances and evicts L
 test('a module-level singleton is shared by every caller', () => {
   assert.equal(require('../topology/icon-cache.js').shared, C.shared);
 });
+
+test('the first-crossing sweep finds the same pair as scanning every pair in order', () => {
+  let seed = 5;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const first = (l) => {
+    const n = l.length;
+    for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const a = l[i], b = l[(i + 1) % n], c = l[j], d = l[(j + 1) % n];
+      if (Math.max(a[0], b[0]) < Math.min(c[0], d[0]) || Math.max(c[0], d[0]) < Math.min(a[0], b[0])) continue;
+      if (Math.max(a[1], b[1]) < Math.min(c[1], d[1]) || Math.max(c[1], d[1]) < Math.min(a[1], b[1])) continue;
+      if (cross(a, b, c, d)) return {i, j};
+    }
+    return null;
+  };
+  for (let t = 0; t < 5000; t++) {
+    const n = 4 + Math.floor(rnd() * 20), loop = [];
+    for (let i = 0; i < n; i++) loop.push([rnd() * 24, rnd() * 24]);
+    assert.deepEqual(R._firstCrossing(loop), first(loop), JSON.stringify(loop));
+  }
+});
+
+test('collinear segments with separate extents are not a crossing (the weight is applied in full)', () => {
+  // Two pieces of one straight edge, apart: float noise in the orientation
+  // test used to report a crossing here, so the offset "collapsed" and the
+  // renderer halved the weight.
+  const a = [8.969922147710342, 6.792932214707883], b = [9.239922147710343, 7.072932214707885];
+  const c = [9.509922147710343, 7.352932214707885], d = [9.779922147710343, 7.6329322147078855];
+  assert.equal(R._firstCrossing([a, b, [9, 12], c, d, [12, 2]]), null);
+  const m = V3.decodeModel(V3.parse(bytes), {lazy: true});
+  const out = R.SVGIcon({icon: m.icons['bow-arrow'], variant: 'outline', weight: 0.5});
+  assert.equal(out.delta, 0.5);
+  assert.ok(!out.warnings.some((w) => /fell back/.test(w)), out.warnings.join('; '));
+});

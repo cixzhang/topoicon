@@ -514,21 +514,9 @@
     for (var iter = 0; iter < 200; iter++) {
       var n = pts.length;
       if (n < 3) return null;
-      // Fast path: most offsets have no crossing at all, and the sweep
-      // tests the same segment pairs as the search below.
-      if (!loopSelfIntersects(pts)) return pts;
-      var found = null;
-      outer:
-      for (var i = 0; i < n; i++) {
-        for (var j = i + 2; j < n; j++) {
-          if (i === 0 && j === n - 1) continue; // adjacent across the seam
-          if (segmentsCross(pts[i], pts[(i + 1) % n],
-                            pts[j], pts[(j + 1) % n])) {
-            found = { i: i, j: j };
-            break outer;
-          }
-        }
-      }
+      // The first crossing pair in (i, j) order, found with the bounding-box
+      // sweep: two segments whose boxes do not overlap cannot cross.
+      var found = firstCrossing(pts);
       if (!found) return pts;
       var a = found.i, b = found.j;
       var x = segIntersection(pts[a], pts[(a + 1) % n],
@@ -564,6 +552,52 @@
     var o1 = orient(a, b, c), o2 = orient(a, b, d);
     var o3 = orient(c, d, a), o4 = orient(c, d, b);
     return ((o1 > 0) !== (o2 > 0)) && ((o3 > 0) !== (o4 > 0));
+  }
+
+  function segmentBoxes(loop) {
+    var n = loop.length;
+    var x0 = new Float64Array(n), x1 = new Float64Array(n);
+    var y0 = new Float64Array(n), y1 = new Float64Array(n);
+    var order = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var a = loop[i], b = loop[(i + 1) % n];
+      x0[i] = a[0] < b[0] ? a[0] : b[0]; x1[i] = a[0] < b[0] ? b[0] : a[0];
+      y0[i] = a[1] < b[1] ? a[1] : b[1]; y1[i] = a[1] < b[1] ? b[1] : a[1];
+      order[i] = i;
+    }
+    order.sort(function (p, q) { return x0[p] - x0[q]; });
+    return { x0: x0, x1: x1, y0: y0, y1: y1, order: order };
+  }
+
+  function firstCrossing(loop) {
+    // The crossing pair of non-adjacent segments with the smallest i, then
+    // the smallest j (i < j): the pair a scan of every pair in order finds
+    // first. Only pairs whose bounding boxes overlap are tested.
+    var n = loop.length;
+    if (n < 4) return null;
+    var bx = segmentBoxes(loop);
+    var x0 = bx.x0, x1 = bx.x1, y0 = bx.y0, y1 = bx.y1, order = bx.order;
+    var bestI = -1, bestJ = -1;
+    var active = [];
+    for (var k = 0; k < n; k++) {
+      var s = order[k];
+      var keep = [];
+      for (var m = 0; m < active.length; m++) {
+        var t = active[m];
+        if (x1[t] < x0[s]) continue;
+        keep.push(t);
+        if (y1[t] < y0[s] || y1[s] < y0[t]) continue;
+        var lo = s < t ? s : t, hi = s < t ? t : s;
+        if (hi - lo < 2 || (lo === 0 && hi === n - 1)) continue;
+        if (bestI >= 0 && (lo > bestI || (lo === bestI && hi > bestJ))) continue;
+        if (segmentsCross(loop[lo], loop[(lo + 1) % n], loop[hi], loop[(hi + 1) % n])) {
+          bestI = lo; bestJ = hi;
+        }
+      }
+      keep.push(s);
+      active = keep;
+    }
+    return bestI < 0 ? null : { i: bestI, j: bestJ };
   }
 
   function loopSelfIntersects(loop) {
@@ -2166,6 +2200,7 @@
     _sharpAnchorFor: sharpAnchorFor,
     _cornerCurve: cornerCurve,
     _loopSelfIntersects: loopSelfIntersects,
+    _firstCrossing: firstCrossing,
     _signedArea: signedArea,
     _loopArea: loopArea,
     _inkArea: inkArea,
