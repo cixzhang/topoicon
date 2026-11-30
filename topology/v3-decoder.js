@@ -574,9 +574,15 @@
     return out;
   }
 
-  function pointOnPoly(poly, s) {
-    var lens = segLengths(poly);
-    var total = lens.reduce(function (a, b) { return a + b; }, 0);
+  // lens and total are optional: a caller that samples one polygon many
+  // times passes them once, so a sample costs one walk instead of a
+  // fresh length table (resampling was O(n x m) allocations of hypot).
+  // The walk itself is unchanged, so the result is bit-identical.
+  function pointOnPoly(poly, s, lens, total) {
+    if (!lens) {
+      lens = segLengths(poly);
+      total = lens.reduce(function (a, b) { return a + b; }, 0);
+    }
     s = ((s % total) + total) % total;
     for (var i = 0; i < poly.length; i++) {
       var a = poly[i], b = poly[(i + 1) % poly.length];
@@ -634,7 +640,7 @@
     var s0 = nearestArclength(poly, startPt);
     var out = [];
     for (var k = 0; k < n; k++) {
-      out.push(pointOnPoly(poly, s0 + k * total / n));
+      out.push(pointOnPoly(poly, s0 + k * total / n, lens, total));
     }
     return out;
   }
@@ -692,6 +698,7 @@
       return resampleClosed(poly, n, startPt);
     }
     var lens = segLengths(poly);
+    var totalLen = lens.reduce(function (a, b) { return a + b; }, 0);   // pointOnPoly's own total
     var acc = [0];
     for (var i = 0; i < lens.length; i++) acc.push(acc[i] + lens[i]);
     var total = acc[acc.length - 1];
@@ -707,7 +714,7 @@
     for (var jj = 0; jj < k; jj++) {
       for (var q = 0; q < alloc[jj]; q++) {
         var s = cS[jj] + q * runLen[jj] / alloc[jj];
-        sampled.push([((s % total) + total) % total, pointOnPoly(poly, s)]);
+        sampled.push([((s % total) + total) % total, pointOnPoly(poly, s, lens, totalLen)]);
       }
     }
     var s0 = nearestArclength(poly, startPt);
@@ -997,6 +1004,7 @@
     _stencilCorners: stencilCorners,
     _resampleClosedCorners: resampleClosedCorners,
     _resampleClosedCornersWith: resampleClosedCornersWith,
+    _pointOnPoly: pointOnPoly,
     _allocateIntervals: allocateIntervals,
     _topCenterStart: topCenterStart,
     _expandCritical: expandCritical,
