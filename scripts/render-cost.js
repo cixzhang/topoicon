@@ -4,6 +4,11 @@
 //
 //   CHROME=/path/to/chrome node scripts/render-cost.js [--model m.bin] [--throttle 4] [--out dist/render-cost.json]
 //
+// It also measures on-demand pages (report.page.*.on_demand): a typical
+// page (100 icon instances, 25 distinct glyphs) and a heavy one (300, 60),
+// built lazily through the shared cache at first render, on a weight or
+// size switch, and on a theme switch. See onDemandPage below.
+//
 // Each case renders every icon in the model once per round (5 rounds after
 // a warm-up) and records ms per icon. The budget file (render-cost.budget.json)
 // says which transforms run at runtime; a runtime transform whose p95 under
@@ -73,7 +78,82 @@ function pageRun() {
   out.decode_lazy_used_ms = performance.now() - s;
   return out;
 }
-window.__page = pageRun;
+// On-demand pages: every icon is built from topology the first time the
+// page renders it, through one shared cache (TopoIconCache), and the model
+// is decoded lazily, so a page pays decode + build only for the glyphs it
+// shows. A theme sets one weight and one size for every icon on the page.
+// Each scenario starts from freshly parsed bytes (the decoder caches
+// loops on the parsed model) and reports the median of 3 runs:
+//   first_*      first render of the page at that theme (decode + build;
+//                decode_ms is the lazy decode of the distinct glyphs)
+//   switch_*     the theme changes one axis; the cache still holds the old
+//                entries, so every distinct glyph builds once more
+//   theme_switch setTheme() drops the cache and both axes change
+//   repeat       every instance again (all cache hits)
+// total_ms is main-thread time for the whole page; max_glyph_ms is the
+// slowest single build (the longest task if builds are split across
+// frames); per_distinct_ms = total_ms / distinct.
+const PAGES = [{instances: 100, distinct: 25}, {instances: 300, distinct: 60}];
+const THEMES = {base: {weight: 0, size: 24}, weight: {weight: 0.25, size: 24}, size: {weight: 0, size: 16},
+                theme2: {weight: 0.5, size: 20}};
+function onDemandPage(spec) {
+  const glyphs = [];
+  for (let i = 0; i < spec.distinct; i++) glyphs.push(pageNames[(i * 3) % pageNames.length]);
+  const instances = []; for (let i = 0; i < spec.instances; i++) instances.push(glyphs[i % spec.distinct]);
+  function fresh() {
+    const t0 = performance.now();
+    const parsed = TopoV3.parse(bytes);
+    const parseMs = performance.now() - t0;
+    return {parseMs, model: TopoV3.decodeModel(parsed, {lazy: true}), cache: TopoIconCache.create({renderer: R})};
+  }
+  function paint(page, theme) {
+    let max = 0;
+    const s = performance.now();
+    for (const name of instances) {
+      const g = performance.now();
+      page.cache.render({icon: page.model.icons[name], variant: 'outline', weight: theme.weight, size: theme.size});
+      const d = performance.now() - g; if (d > max) max = d;
+    }
+    return {total_ms: performance.now() - s, max_glyph_ms: max};
+  }
+  // First render: decode the distinct glyphs (lazy), then build them.
+  function first(p, theme) {
+    const s = performance.now();
+    for (const name of glyphs) p.model.icons[name];
+    const decode = performance.now() - s;
+    const r = paint(p, theme);
+    return {total_ms: decode + r.total_ms, max_glyph_ms: r.max_glyph_ms, decode_ms: decode};
+  }
+  const scenarios = {
+    first_base: (p) => first(p, THEMES.base),
+    first_weight: (p) => first(p, THEMES.weight),
+    first_size16: (p) => first(p, THEMES.size),
+    switch_weight: (p) => { paint(p, THEMES.base); return paint(p, THEMES.weight); },
+    switch_size16: (p) => { paint(p, THEMES.base); return paint(p, THEMES.size); },
+    theme_switch: (p) => { paint(p, THEMES.weight); p.cache.setTheme('theme-2'); return paint(p, THEMES.theme2); },
+    repeat: (p) => { paint(p, THEMES.weight); return paint(p, THEMES.weight); },
+  };
+  const out = {instances: spec.instances, distinct: spec.distinct};
+  const parse = [];
+  for (const [k, run] of Object.entries(scenarios)) {
+    const runs = [];
+    for (let r = 0; r < 3; r++) { const p = fresh(); parse.push(p.parseMs); runs.push(run(p)); }
+    runs.sort((a, b) => a.total_ms - b.total_ms);
+    const m = runs[1];
+    out[k] = {total_ms: +m.total_ms.toFixed(2), max_glyph_ms: +m.max_glyph_ms.toFixed(2),
+              per_distinct_ms: +(m.total_ms / spec.distinct).toFixed(3)};
+    if (m.decode_ms !== undefined) out[k].decode_ms = +m.decode_ms.toFixed(2);
+  }
+  parse.sort((a, b) => a - b);
+  out.parse_ms = +parse[Math.floor(parse.length / 2)].toFixed(2);
+  return out;
+}
+const pageNames = Object.keys(M.icons).filter(n => { const o = M.icons[n].variants.outline; return o && o.surfaces.length && o.critical; });
+window.__page = () => {
+  const out = pageRun();
+  if (window.TopoIconCache) out.on_demand = PAGES.map(onDemandPage);
+  return out;
+};
 function run() {
   const res = {};
   for (const [k, fn] of Object.entries(CASES)) {
@@ -95,7 +175,10 @@ fs.writeFileSync(tmp, page);
 
 async function main() {
   const port = 9300 + Math.floor(Math.random() * 500);
-  const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
+  // CHROME_ARGS: extra flags, e.g. '--single-process --no-zygote' where the
+  // browser cannot start its helper processes (a sandboxed agent shell).
+  const extra = (process.env.CHROME_ARGS || '').split(/\s+/).filter(Boolean);
+  const proc = spawn(chrome, [...extra, '--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
     '--user-data-dir=' + path.join(ROOT, 'dist', 'chrome-profile'), 'about:blank'], {stdio: 'ignore'});
   let ws;
   for (let i = 0; i < 50 && !ws; i++) {
