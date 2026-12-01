@@ -40,7 +40,7 @@ import encode_v3 as E3  # noqa: E402
 # Runtime code, in the chunks a page loads: first load (show stored paths),
 # then on demand for a theme switch (weight morphs), then topology transforms.
 CODE_CHUNKS = {"first_load": ["topology/core.js", "topology/icon-cache.js"],
-               "morphs": ["topology/modulate.js", "topology/variant-build.js"],
+               "morphs": ["topology/modulate.js", "topology/variant-build.js", "topology/point-delta.js"],
                "topology": ["topology/v3-decoder.js", "topology/renderer.js"]}
 CODE = [p for chunk in CODE_CHUNKS.values() for p in chunk]
 
