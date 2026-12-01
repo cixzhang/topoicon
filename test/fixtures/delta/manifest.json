@@ -3,7 +3,8 @@
  "icons": {"ring": [
   {"style": "outline", "weight": 500, "size": 24, "file": "test/fixtures/delta/ring-500.svg"},
   {"style": "outline", "weight": 600, "size": 24, "file": "test/fixtures/delta/ring-600.svg"},
-  {"style": "outline", "weight": 700, "size": 24, "file": "test/fixtures/delta/ring-700.svg"}],
+  {"style": "outline", "weight": 700, "size": 24, "file": "test/fixtures/delta/ring-700.svg"},
+  {"style": "outline", "weight": 500, "size": 20, "file": "test/fixtures/delta/ring-500-20px.svg"}],
   "ring-respelled": [
   {"style": "outline", "weight": 500, "size": 24, "file": "test/fixtures/delta/ring-500.svg"},
   {"style": "outline", "weight": 600, "size": 24, "file": "test/fixtures/delta/ring-600-respelled.svg"},

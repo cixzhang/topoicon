@@ -28,11 +28,11 @@ class PackageTest(unittest.TestCase):
         out, records, summary = package(glyph_score.GENERATE_THRESHOLD)
         model = E3.parse_model(open(os.path.join(out, "model.bin"), "rb").read())
         man = json.load(open(os.path.join(FIX, "manifest.json")))
-        files = {(n, m["style"], m["weight"]): os.path.join(ROOT, m["file"]) for n, L in man["icons"].items() for m in L}
+        files = {(n, m["style"], m["weight"], m["size"]): os.path.join(ROOT, m["file"]) for n, L in man["icons"].items() for m in L}
         deltas = []
         for r in records:
             variants = model["icons"][r["icon"]]["variants"]
-            key = r["style"] if r["weight"] == 500 else f'{r["style"]}@{r["weight"]}'
+            key = E3.master_key(r["style"], r["weight"], r["size"], 500)
             if r["source"] == "generated":
                 self.assertGreaterEqual(r["score"], glyph_score.GENERATE_THRESHOLD, r)
                 self.assertFalse(r.get("structure"), "a generated variant keeps the master's features")
@@ -42,7 +42,7 @@ class PackageTest(unittest.TestCase):
                 self.assertLess(r["delta_bytes"], 0.8 * r["full_bytes"], r)
                 deltas.append(r)
             else:
-                src = E3.source_paths(files[(r["icon"], r["style"], r["weight"])])
+                src = E3.source_paths(files[(r["icon"], r["style"], r["weight"], r["size"])])
                 self.assertEqual([values(p["d"]) for p in variants[key]["exact"]], [values(p["d"]) for p in src], r)
         self.assertEqual(summary["variants"], len(records))
         # a delta decodes to the drawn master exactly (same commands and values)
@@ -55,7 +55,7 @@ class PackageTest(unittest.TestCase):
         for r in deltas:
             b = built["|".join(str(r[k]) for k in ("icon", "style", "weight", "size"))]
             got = re.findall(r'\sd="([^"]+)"', b["svg"])
-            src = E3.source_paths(files[(r["icon"], r["style"], r["weight"])])
+            src = E3.source_paths(files[(r["icon"], r["style"], r["weight"], r["size"])])
             self.assertEqual([values(d) for d in got], [values(p["d"]) for p in src], r)
 
     def test_generated_variants_rebuild_from_the_model_and_pass_the_gate(self):
@@ -72,17 +72,27 @@ class PackageTest(unittest.TestCase):
                                            os.path.join(out, "model.bin"), req],
                                           capture_output=True, text=True, check=True, cwd=ROOT).stdout)
         man = json.load(open(os.path.join(FIX, "manifest.json")))
-        files = {(n, m["style"], m["weight"]): os.path.join(ROOT, m["file"]) for n, L in man["icons"].items() for m in L}
+        files = {(n, m["style"], m["weight"], m["size"]): os.path.join(ROOT, m["file"]) for n, L in man["icons"].items() for m in L}
         for r in gen:
             b = built["|".join(str(r[k]) for k in ("icon", "style", "weight", "size"))]
             self.assertNotIn("error", b)
-            master = open(files[(r["icon"], r["style"], r["weight"])]).read()
+            master = open(files[(r["icon"], r["style"], r["weight"], r["size"])]).read()
             self.assertGreaterEqual(glyph_score.iou(b["svg"], master), glyph_score.GENERATE_THRESHOLD, r)
-            self.assertTrue(glyph_score.structure_matches(glyph_score.compare_features(master, b["svg"])), r)
+            k = r["size"] / 24
+            self.assertTrue(glyph_score.structure_matches(glyph_score.compare_features(master, b["svg"], stroke=2 * k, min_area=0.3 * k * k)), r)
         model = E3.parse_model(open(os.path.join(out, "model.bin"), "rb").read())
         for name, icon in model["icons"].items():
             for key, v in icon["variants"].items():
                 self.assertFalse(v["surfaces"], "modulation needs no topology in the package")
+
+    def test_a_size_master_is_scored_in_its_own_grid(self):
+        """GR9: a 20px master that is the 24px drawing scaled ships generated
+        (both generators), scored against a render in its own 20px grid."""
+        for gen in ("modulate", "offset"):
+            _, records, _ = package(glyph_score.GENERATE_THRESHOLD, gen)
+            r = next(x for x in records if x["icon"] == "ring" and x["size"] == 20)
+            self.assertGreaterEqual(r["score"], 0.99, (gen, r))
+            self.assertEqual(r["source"], "generated", (gen, r))
 
     def test_offset_generator_still_packages(self):
         _, records, summary = package(glyph_score.GENERATE_THRESHOLD, "offset")

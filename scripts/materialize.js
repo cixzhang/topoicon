@@ -19,7 +19,7 @@ for (const q of JSON.parse(fs.readFileSync(reqPath, 'utf8'))) {
   const key = [q.icon, q.style, q.weight, q.size].join('|');
   try {
     const r = TV.materialize(icon, q, { params });
-    out[key] = { svg: M.toSvg(r.paths), source: r.source };
+    out[key] = { svg: M.toSvg(r.paths, r.size), source: r.source };
   } catch (e) {
     out[key] = { error: String(e && e.message || e) };
   }
