@@ -1,0 +1,807 @@
+{
+ "comment": "GR1 pixel gate fixture: Heroicons solid (fill-authored) at 24, 20 and 16 px, every master stored exactly. node_modules from npm install.",
+ "anchor_weight": 500,
+ "topology": "anchors",
+ "icons": {
+  "academic-cap": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/academic-cap.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/academic-cap.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/academic-cap.svg"
+   }
+  ],
+  "arrow-down-left": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/arrow-down-left.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/arrow-down-left.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/arrow-down-left.svg"
+   }
+  ],
+  "arrow-left-start-on-rectangle": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/arrow-left-start-on-rectangle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/arrow-left-start-on-rectangle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/arrow-left-start-on-rectangle.svg"
+   }
+  ],
+  "arrow-right-circle": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/arrow-right-circle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/arrow-right-circle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/arrow-right-circle.svg"
+   }
+  ],
+  "arrow-turn-left-down": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/arrow-turn-left-down.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/arrow-turn-left-down.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/arrow-turn-left-down.svg"
+   }
+  ],
+  "arrow-up-left": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/arrow-up-left.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/arrow-up-left.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/arrow-up-left.svg"
+   }
+  ],
+  "arrow-uturn-up": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/arrow-uturn-up.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/arrow-uturn-up.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/arrow-uturn-up.svg"
+   }
+  ],
+  "banknotes": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/banknotes.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/banknotes.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/banknotes.svg"
+   }
+  ],
+  "bars-arrow-up": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/bars-arrow-up.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/bars-arrow-up.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/bars-arrow-up.svg"
+   }
+  ],
+  "bell-snooze": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/bell-snooze.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/bell-snooze.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/bell-snooze.svg"
+   }
+  ],
+  "briefcase": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/briefcase.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/briefcase.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/briefcase.svg"
+   }
+  ],
+  "calendar": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/calendar.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/calendar.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/calendar.svg"
+   }
+  ],
+  "chat-bubble-bottom-center-text": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/chat-bubble-bottom-center-text.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/chat-bubble-bottom-center-text.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/chat-bubble-bottom-center-text.svg"
+   }
+  ],
+  "check-circle": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/check-circle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/check-circle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/check-circle.svg"
+   }
+  ],
+  "chevron-up": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/chevron-up.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/chevron-up.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/chevron-up.svg"
+   }
+  ],
+  "cloud": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/cloud.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/cloud.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/cloud.svg"
+   }
+  ],
+  "command-line": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/command-line.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/command-line.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/command-line.svg"
+   }
+  ],
+  "currency-euro": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/currency-euro.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/currency-euro.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/currency-euro.svg"
+   }
+  ],
+  "divide": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/divide.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/divide.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/divide.svg"
+   }
+  ],
+  "document-currency-euro": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/document-currency-euro.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/document-currency-euro.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/document-currency-euro.svg"
+   }
+  ],
+  "document-text": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/document-text.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/document-text.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/document-text.svg"
+   }
+  ],
+  "exclamation-triangle": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/exclamation-triangle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/exclamation-triangle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/exclamation-triangle.svg"
+   }
+  ],
+  "fire": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/fire.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/fire.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/fire.svg"
+   }
+  ],
+  "funnel": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/funnel.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/funnel.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/funnel.svg"
+   }
+  ],
+  "h1": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/h1.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/h1.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/h1.svg"
+   }
+  ],
+  "home": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/home.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/home.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/home.svg"
+   }
+  ],
+  "key": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/key.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/key.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/key.svg"
+   }
+  ],
+  "lock-open": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/lock-open.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/lock-open.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/lock-open.svg"
+   }
+  ],
+  "microphone": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/microphone.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/microphone.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/microphone.svg"
+   }
+  ],
+  "paint-brush": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/paint-brush.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/paint-brush.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/paint-brush.svg"
+   }
+  ],
+  "phone": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/phone.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/phone.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/phone.svg"
+   }
+  ],
+  "plus": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/plus.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/plus.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/plus.svg"
+   }
+  ],
+  "question-mark-circle": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/question-mark-circle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/question-mark-circle.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/question-mark-circle.svg"
+   }
+  ],
+  "rss": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/rss.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/rss.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/rss.svg"
+   }
+  ],
+  "shopping-bag": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/shopping-bag.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/shopping-bag.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/shopping-bag.svg"
+   }
+  ],
+  "square-2-stack": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/square-2-stack.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/square-2-stack.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/square-2-stack.svg"
+   }
+  ],
+  "sun": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/sun.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/sun.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/sun.svg"
+   }
+  ],
+  "tv": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/tv.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/tv.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/tv.svg"
+   }
+  ],
+  "variable": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/variable.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/variable.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/variable.svg"
+   }
+  ],
+  "wrench": [
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 24,
+    "file": "node_modules/heroicons/24/solid/wrench.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 20,
+    "file": "node_modules/heroicons/20/solid/wrench.svg"
+   },
+   {
+    "style": "filled",
+    "weight": 500,
+    "size": 16,
+    "file": "node_modules/heroicons/16/solid/wrench.svg"
+   }
+  ]
+ }
+}
