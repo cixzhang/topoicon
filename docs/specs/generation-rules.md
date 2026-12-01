@@ -704,6 +704,12 @@ switch, theme switch, sliced theme switch). First render of a page at a
 non-default theme is reported, not budgeted: the default theme ships
 pre-built paths, and a page shows them until the theme's icons are warm.
 
+**GR17 path.** `node scripts/morph-cost.js --model <package>/model.bin`
+measures the same pages on the morph runtime (stored paths through
+TopoCore; other weights, deltas and filled anchors through TopoVariant),
+including a theme switch built in 4 ms slices. It runs on a package, so
+private sets run locally.
+
 **Direction.** Weight and size reach the `lazy` budget today through
 faster offsetting, decoding and emitting. The floor is per-point
 arithmetic on build-time data plus emit (`point_apply`, measured as a
