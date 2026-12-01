@@ -138,7 +138,7 @@ function pageRun() {
 //   theme_switch setTheme() drops the cache and both axes change
 //   repeat       every instance again (all cache hits)
 //   theme_switch_sliced  the same switch built ahead with cache.warm in
-//                8 ms idle slices; max_glyph_ms is the longest slice
+//                idle slices; max_glyph_ms is the longest slice
 // total_ms is main-thread time for the whole page; max_glyph_ms is the
 // slowest single build (the longest task if builds are split across
 // frames); per_distinct_ms = total_ms / distinct.
@@ -182,13 +182,13 @@ function onDemandPage(spec) {
     theme_switch: (p) => { paint(p, THEMES.weight); p.cache.setTheme('theme-2'); return paint(p, THEMES.theme2); },
     repeat: (p) => { paint(p, THEMES.weight); return paint(p, THEMES.weight); },
   };
-  // Theme switch built ahead in idle slices (cache.warm, 8 ms budget):
+  // Theme switch built ahead in idle slices (cache.warm, default budget):
   // max_glyph_ms here is the longest slice, the main-thread task a user
   // could feel; total_ms adds the final all-hits paint.
   if (TopoIconCache.create({renderer: R}).warm) scenarios.theme_switch_sliced = (p) => {
     paint(p, THEMES.weight); p.cache.setTheme('theme-2');
     const queue = [], reqs = instances.map((name) => ({icon: p.model.icons[name], variant: 'outline', weight: THEMES.theme2.weight, size: THEMES.theme2.size}));
-    p.cache.warm(reqs, {budgetMs: 8, schedule: (fn) => queue.push(fn)});
+    p.cache.warm(reqs, {schedule: (fn) => queue.push(fn)});
     let total = 0, max = 0;
     while (queue.length) { const s = performance.now(); queue.shift()(); const d = performance.now() - s; total += d; if (d > max) max = d; }
     const last = paint(p, THEMES.theme2);
