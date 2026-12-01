@@ -9,7 +9,7 @@
  *   cache.render({icon, variant, weight, size, roundness, colors})
  *   cache.setTheme('theme-v2');                // tokens changed: drop all entries
  *   cache.stats()                              // {size, hits, misses, evictions}
- *   cache.warm(requests, {budgetMs: 8})        // build ahead, in idle slices
+ *   cache.warm(requests, {budgetMs: 4})        // build ahead, in idle slices
  *     -> {done: Promise<number built>, cancel()}
  *
  * warm() is for a theme switch: build every request the page will show
@@ -41,9 +41,10 @@
     return id;
   }
 
-  // Longest main-thread slice warm() runs before it yields (ms). Half a
-  // 60 fps frame, so input and paint still fit in the frame.
-  var WARM_BUDGET_MS = 8;
+  // Main-thread time warm() spends before it yields (ms). A slice also
+  // finishes the build it started, and one build can take ~10 ms on a slow
+  // phone, so 4 ms keeps every slice inside one 60 fps frame (16.7 ms).
+  var WARM_BUDGET_MS = 4;
 
   function defaultSchedule(fn) {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(function () { fn(); }, { timeout: 100 });
