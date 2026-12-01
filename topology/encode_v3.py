@@ -192,6 +192,7 @@ MODEL_DIR = os.path.join(TOPO_DIR, "model")
 MAGIC = b"TPO3"
 VERSION = 3
 VERSION_EXACT = 4   # v3 + per-master exact path data and axes
+VERSION_MORPHS = 5  # v4 + per-variant morphs (name + params) and point deltas (GR17)
 FLAG_SUBSET = 1
 
 BINDING = ["gap", "hole", "none", "notch"]
@@ -1251,6 +1252,9 @@ def _collect_strings(model, subset=None):
     for icon in model["icons"].values():
         for vname, v in icon["variants"].items():
             strings.add(vname)
+            for name, params in (v.get("morphs") or []):
+                strings.add(name)
+                strings.update(params)
             if "surfaces" not in v:
                 strings.add(v.get("base", "outline"))
                 if v.get("best_rule") is not None:
@@ -1317,15 +1321,19 @@ def _write_master(w, master, str_index, version=VERSION):
         w.uvarint(s.get("depth", 0))
     _write_critical(w, master.get("critical"), str_index)
     if version >= VERSION_EXACT:
-        _write_master_ext(w, master)
+        _write_master_ext(w, master, str_index)
 
 
-def _write_master_ext(w, master):
-    """v4: exact source path data (GR1) and the master's axes."""
+def _write_master_ext(w, master, str_index=None):
+    """v4: exact source path data (GR1) and the master's axes; v5: the
+    variant's morph list and point delta (GR17)."""
     exact = master.get("exact")
     axes = master.get("axes")
     roles = master.get("roles")
-    w.u8((1 if exact else 0) | (2 if axes else 0) | (4 if roles else 0))
+    morphs = master.get("morphs")
+    delta = master.get("delta")
+    w.u8((1 if exact else 0) | (2 if axes else 0) | (4 if roles else 0)
+         | (8 if morphs else 0) | (16 if delta else 0))
     if exact:
         w.uvarint(len(exact))
         for p in exact:
@@ -1339,6 +1347,37 @@ def _write_master_ext(w, master):
         w.uvarint(len(roles))
         for role in roles:
             w.u8(1 if role == "secondary" else 0)
+    if morphs:
+        _write_morphs(w, morphs, str_index)
+    if delta:
+        w.uvarint(len(delta))
+        w.raw(bytes(delta))
+
+
+# v5 morph list: [[name, {param: value}], ...]. Names and parameter names
+# are string-table indices; values are signed varints of value x 1000.
+
+
+def _write_morphs(w, morphs, str_index):
+    w.uvarint(len(morphs))
+    for name, params in morphs:
+        w.uvarint(str_index[name])
+        w.uvarint(len(params))
+        for k in sorted(params):
+            w.uvarint(str_index[k])
+            w.svarint(int(round(params[k] * 1000)))
+
+
+def _read_morphs(r, strings):
+    out = []
+    for _ in range(r.uvarint()):
+        name = strings[r.uvarint()]
+        params = {}
+        for _ in range(r.uvarint()):
+            k = strings[r.uvarint()]
+            params[k] = r.svarint() / 1000.0
+        out.append([name, params])
+    return out
 
 
 def _write_critical(w, crit, str_index):
@@ -1427,7 +1466,12 @@ def _write_coloring(w, coloring, icon, str_index):
 
 
 def model_version(model):
-    """4 when any master carries exact path data or axes, else 3."""
+    """5 when any master carries morphs or a point delta, 4 when any
+    carries exact path data or axes, else 3."""
+    for icon in model["icons"].values():
+        for v in icon["variants"].values():
+            if isinstance(v, dict) and (v.get("morphs") or v.get("delta")):
+                return VERSION_MORPHS
     for icon in model["icons"].values():
         for v in icon["variants"].values():
             if isinstance(v, dict) and (v.get("exact") or v.get("axes") or v.get("roles")):
@@ -1583,6 +1627,10 @@ def _read_master(r, strings, version=VERSION):
         if ext & 4:
             master["roles"] = ["secondary" if r.u8() else "primary"
                                for _ in range(r.uvarint())]
+        if ext & 8:
+            master["morphs"] = _read_morphs(r, strings)
+        if ext & 16:
+            master["delta"] = list(r.raw(r.uvarint()))
     return master
 
 
@@ -1624,7 +1672,7 @@ def parse_model(data):
     if r.raw(4) != MAGIC:
         raise ValueError("not a v3 model (bad magic)")
     version = r.uvarint()
-    if version not in (VERSION, VERSION_EXACT):
+    if version not in (VERSION, VERSION_EXACT, VERSION_MORPHS):
         raise ValueError(f"unsupported v3 version {version}")
     grid = r.uvarint()
     quant = r.uvarint()
@@ -1873,15 +1921,19 @@ def master_key(style, weight, size, anchor_weight, base_size=24):
 def encode_masters(args):
     """--masters mode: every authored master stored exactly (GR1).
 
-    Manifest: {"anchor_weight": 500, "topology": "anchors" | "all",
+    Manifest: {"anchor_weight": 500, "topology": "anchors" | "all" | "none",
                "icons": {name: [{"style", "weight", "size", "file"}, ...]}}
     Every master keeps its source path data. Topology (for generation and
-    morphing) is stored for the anchor masters, or for all masters.
+    morphing) is stored for the anchor masters, for all masters, or for
+    none ("none": GR17 morphs run on the exact paths). An entry may instead
+    carry "morphs" ([[name, {param: value}]]) and a "delta" (hex bytes,
+    topology/point-delta.js); then it ships no path (format v5).
     """
     import re as _re  # noqa: F401  (source_paths uses the module re)
     man = json.load(open(args.masters))
     anchor_weight = man.get("anchor_weight", 500)
     topo_all = man.get("topology", "anchors") == "all"
+    topo_none = man.get("topology") == "none"   # GR17: morphs run on exact paths
     table, index, icons, failures = [], {}, {}, {}
     for name in sorted(man["icons"]):
         local = LocalLoops()
@@ -1889,7 +1941,7 @@ def encode_masters(args):
         for m in man["icons"][name]:
             key = master_key(m["style"], m["weight"], m["size"], anchor_weight)
             master = {"surfaces": [], "critical": None}
-            if topo_all or (m["weight"] == anchor_weight and m["size"] == 24):
+            if not topo_none and (topo_all or (m["weight"] == anchor_weight and m["size"] == 24)):
                 svg = m.get("svg") or m["file"]
                 text = open(svg).read()
                 enc, _stats, err = encode_master_from_svg_v3(text, args.quant, local, 24.0 / m["size"])
@@ -1901,9 +1953,15 @@ def encode_masters(args):
                         master["critical"], _ = _structural_critical(text, 24.0 / m["size"])
                     except Exception as e:  # noqa: BLE001
                         failures.setdefault(name, []).append(f"{key}: critical: {e}")
-            master["exact"] = source_paths(m["file"])
-            for i in m.get("secondary_paths", []):
-                master["exact"][i]["role"] = "secondary"
+            if m.get("file") and not m.get("delta"):
+                master["exact"] = source_paths(m["file"])
+                for i in m.get("secondary_paths", []):
+                    master["exact"][i]["role"] = "secondary"
+            # GR17: a variant built from morphs (and a point delta) ships no path
+            if m.get("morphs"):
+                master["morphs"] = m["morphs"]
+            if m.get("delta"):
+                master["delta"] = list(bytes.fromhex(m["delta"]))
             master["axes"] = {"weight": m["weight"], "size": m["size"]}
             if m.get("secondary") and master["surfaces"]:
                 # Duotone roles: surfaces (in decompose order) painted with
@@ -1927,6 +1985,9 @@ def encode_masters(args):
     # GR15: value axes are glyph metadata ({axis: {min, max, default,
     # anchors?, snap?, label?}}), kept in the model's key-value table as
     # "axes:<icon>" so docs, design tools and the runtime can list them.
+    # GR17: set-level morph parameters (topology/modulate.js PARAMS overrides).
+    if man.get("params"):
+        sources["params"] = json.dumps(man["params"], sort_keys=True, separators=(",", ":"))
     for name, axes in (man.get("axes") or {}).items():
         sources["axes:" + name] = json.dumps(axes, sort_keys=True, separators=(",", ":"))
     model = {"format": "topo-icon-model", "version": 3, "grid": 24,
@@ -1936,6 +1997,8 @@ def encode_masters(args):
     back = parse_model(data)
     for name, icon in icons.items():
         for key, v in icon["variants"].items():
+            if not v.get("exact"):
+                continue
             assert back["icons"][name]["variants"][key]["exact"] == [
                 dict({"rule": p["rule"], "d": exact_path.detokenize(exact_path.tokenize(p["d"]))},
                      **({"role": p["role"]} if p.get("role") else {}))
