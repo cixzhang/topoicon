@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build renderer-demo-standalone.html from renderer-demo.html.
 
-Self-contained single-file demo: inlines v3-decoder.js, renderer.js,
+Self-contained single-file demo: inlines core.js, v3-decoder.js, renderer.js,
 animator.js, the sample model, and the three FULL v3 binaries as base64
 (window.TOPO_V3_BYTES), so the demo runs v3 with no fetch at all.
 Default set is lucide (2,410 icons).
@@ -32,6 +32,8 @@ def main():
     html = open(os.path.join(HERE, "renderer-demo.html")).read()
 
     replacements = [
+        ('<script src="core.js"></script>',
+         "<script>\n" + inline_js("core.js") + "\n</script>"),
         ('<script src="v3-decoder.js"></script>',
          "<script>\n" + inline_js("v3-decoder.js") + "\n</script>"),
         ('<script src="renderer.js"></script>',

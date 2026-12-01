@@ -28,7 +28,7 @@ const chrome = process.env.CHROME || 'google-chrome';
 const rendererPath = arg('--renderer', 'topology/renderer.js');   // compare another renderer build
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
-const page = `<!doctype html><meta charset=utf-8><body><script>${read('topology/v3-decoder.js')}</script>
+const page = `<!doctype html><meta charset=utf-8><body><script>${read('topology/core.js')}</script><script>${read('topology/v3-decoder.js')}</script>
 <script>${read(rendererPath)}</script><script>${read('topology/animator.js')}</script>
 <script>${fs.existsSync(path.join(ROOT, 'topology/icon-cache.js')) ? read('topology/icon-cache.js') : ''}</script>
 <script>${read('topology/modifier-raster.js')}</script><script>${read('topology/modifiers.js')}</script><script>${read('topology/pixel.js')}</script><script>
