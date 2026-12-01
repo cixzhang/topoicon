@@ -57,3 +57,12 @@ test('GR1: shipped v3 models decode unchanged (no exact data)', () => {
   assert.equal(lucide.icons.heart.variants.outline.exact, undefined);
   assert.equal(H.R.SVGIcon({icon: lucide.icons.heart, variant: 'outline'}).exact, undefined);
 });
+
+test('GR1: a small exact master keeps its own grid (a 20 px master drawn on 20 units)', () => {
+  const R = require('../../topology/renderer.js');
+  const icon = {variants: {'filled/20': {surfaces: [], exact: [{rule: 'evenodd', d: 'M2 2h16v16H2z'}], axes: {weight: 500, size: 20}}}};
+  const out = R.SVGIcon({icon, variant: 'filled/20', size: 20});
+  assert.match(out.svg, /viewBox="0 0 20 20" width="20" height="20"/);
+  const big = R.SVGIcon({icon, variant: 'filled/20', size: 40});   // no topology: scaled, same grid
+  assert.match(big.svg, /viewBox="0 0 20 20" width="40" height="40"/);
+});

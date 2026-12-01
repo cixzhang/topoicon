@@ -1613,11 +1613,13 @@
       .replace(/>/g, '&gt;');
   }
 
-  function svgOpen(size, opts) {
+  // grid: units of the path data (an exact master's own size, else 24).
+  function svgOpen(size, opts, grid) {
     var a11y = (typeof opts.title === 'string' && opts.title)
       ? ' role="img">' + '<title>' + escapeText(opts.title) + '</title>'
       : ' aria-hidden="true" focusable="false">';
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"'
+    var g = grid || GRID;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + g + ' ' + g + '"'
       + ' width="' + size + '" height="' + size + '"' + a11y;
   }
 
@@ -1639,7 +1641,7 @@
       paths = '<g transform="matrix(' + m.join(' ') + ')">' + paths + '</g>';
     }
     return {
-      svg: svgOpen(size, opts) + paths + '</svg>',
+      svg: svgOpen(size, opts, (master.axes && master.axes.size) || GRID) + paths + '</svg>',
       exact: true, warnings: warnings, variant: variant,
       requestedVariant: requestedVariant, size: size, weight: weight,
       delta: 0, deltaRequested: 0, deltaCapped: false, capReason: null,

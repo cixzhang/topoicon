@@ -29,6 +29,10 @@ jobs:
       - run: python3 scripts/scoreboard.py
       - run: node scripts/rules-report.js
       - run: CHROME=$(which google-chrome || which chromium) node scripts/render-cost.js
+      - name: GR1 pixel gate (exact masters render like their source)
+        run: |
+          python3 topology/encode_v3.py --masters test/fixtures/exact-pixels/heroicons.json --out dist/exact-pixels.bin
+          CHROME=$(which google-chrome || which chromium) node scripts/exact-pixels.js --masters test/fixtures/exact-pixels/heroicons.json --model dist/exact-pixels.bin
       - uses: actions/upload-artifact@v4
         with:
           name: rules-report
