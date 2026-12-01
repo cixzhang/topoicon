@@ -50,3 +50,13 @@ class GlyphBytesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SetBytesTest(GlyphBytesTest):
+    def test_the_set_is_measured_every_way_it_can_ship(self):
+        s = self.report["set"]
+        self.assertEqual(s["variants"], 6)
+        for k in ("svg_files", "svg_bundle", "svg_sprite", "topoicon_package", "topoicon_anchors", "topoicon_anchors_exact"):
+            self.assertGreater(s["bytes"][k], 0, k)
+        self.assertLessEqual(s["bytes"]["topoicon_anchors_exact"], s["bytes"]["topoicon_anchors"])
+        self.assertEqual(s["with_code"]["topoicon_anchors"], s["bytes"]["topoicon_anchors"] + self.report["code_gz_total"])
