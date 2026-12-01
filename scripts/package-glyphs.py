@@ -8,6 +8,8 @@ For every master that is not an anchor, the runtime's own generator renders
 the variant, and topology/glyph_score.iou scores it against the drawn master.
 Generators:
   modulate (default, GR17)  the weight modulation on the anchor's exact path
+      (below 24px, the GR9 size morph: the 24px anchor scaled, modulated by
+      the size boost plus the weight, scored in the master's own grid)
       (topology/modulate.js). The set default (delta from the declared stroke
       rate) is tried first; when it misses the gate, the per-side delta is
       fitted for that variant and stored as the variant's morph parameter
@@ -81,7 +83,13 @@ def gz(path):
 COARSE = [round(-1 + 0.05 * i, 3) for i in range(41)]
 
 
+_SIZE = {}   # variant key -> target px for GR9 size cells
+
+
 def _render_modulated(jobs, params=None):
+    for j in jobs:
+        if _SIZE.get(j["key"], 24) != 24:
+            j["size"] = _SIZE[j["key"]]
     r = subprocess.run(["node", os.path.join(ROOT, "scripts", "render-modulated.js")],
                        input=json.dumps({"params": params or {}, "jobs": jobs}),
                        capture_output=True, text=True, check=True, cwd=ROOT)
@@ -103,9 +111,23 @@ def _bounds(svg):
         return None
 
 
-def contained(svg, master_svg, grid=24.0, tol=0.05):
+def _grid(svg):
+    """The variant's grid size, from its viewBox (24 unless a GR9 size render)."""
+    import re
+    m = re.search(r'viewBox="0 0 ([\d.]+) ', svg or "")
+    return float(m.group(1)) if m else 24.0
+
+
+def compare(master_svg, svg):
+    """Feature structure at the variant's own grid (stroke and minimum area scale with it)."""
+    k = _grid(svg) / 24.0
+    return glyph_score.compare_features(master_svg, svg, stroke=2.0 * k, min_area=0.3 * k * k)
+
+
+def contained(svg, master_svg, grid=None, tol=0.05):
     """GR6: the generated variant stays inside the grid, or inside the drawn
     master's own bounds when the master itself leaves the grid."""
+    grid = grid or _grid(svg)
     b, mb = _bounds(svg), _bounds(master_svg)
     if not b:
         return False
@@ -165,6 +187,26 @@ def fit_modulated(cells, pool, threshold, params=None, passes=None):
                     not (b["best"][1] >= threshold and ok(b["best"][2], c[2])):
                 b["best"] = a["best"]
     return out
+
+
+def _scale_svg(svg, k):
+    """SVG text with every path scaled by k (viewBox k x 24)."""
+    import re
+    from fontTools.svgLib.path import parse_path
+    from fontTools.pens.svgPathPen import SVGPathPen
+    from fontTools.pens.transformPen import TransformPen
+    out = []
+    for m in re.finditer(r'<path\b[^>]*\sd="([^"]+)"[^>]*>', svg):
+        pen = SVGPathPen(None, ntos=lambda v: ("%.3f" % v).rstrip("0").rstrip("."))
+        parse_path(m.group(1), TransformPen(pen, (k, 0, 0, k, 0, 0)))
+        out.append(f'<path d="{pen.getCommands()}"' + (' fill-rule="evenodd"' if "evenodd" in m.group(0) else "") + "/>")
+    size = 24 * k
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size:g} {size:g}">' + "".join(out) + "</svg>"
+
+
+def morph_of(m, params):
+    """The variant's morph: weight at 24px, GR9 size below it."""
+    return ["size", dict(params, px=m["size"])] if m["size"] != 24 else ["weight", params]
 
 
 def _glyph_gz(man, entries, name):
@@ -269,16 +311,19 @@ def main():
     if modulate:
         stroke = params.get("strokePer100", 0.25) * params.get("weightScale", 1)
         cells = []
+        boost8 = params.get("sizeBoostPer8px", 0.25)
         for n, L in man["icons"].items():
             anchors = {m["style"]: m for m in L if is_anchor(m)}
             for m in L:
-                if is_anchor(m) or m["style"] not in anchors or m["size"] != 24:
+                if is_anchor(m) or m["style"] not in anchors:
                     continue
-                nominal = round((m["weight"] - anchor_w) / 100 * stroke / 2, 3)
+                k = m["size"] / 24.0
+                nominal = round((m["weight"] - anchor_w) / 100 * stroke / 2 * k + (24 - m["size"]) / 8 * boost8, 3)
+                if m["size"] != 24:
+                    _SIZE[vkey(n, m)] = m["size"]
                 cells.append((vkey(n, m), E3.source_paths(anchors[m["style"]]["file"]), open(m["file"]).read(), nominal))
         def passes(svg, master_svg):
-            return (glyph_score.structure_matches(glyph_score.compare_features(master_svg, svg))
-                    and contained(svg, master_svg))
+            return glyph_score.structure_matches(compare(master_svg, svg)) and contained(svg, master_svg)
         with Pool(max(1, a.workers)) as pool:
             fitted = fit_modulated(cells, pool, a.threshold, params, passes)
     else:
@@ -293,6 +338,11 @@ def main():
             rp = f.name
         rendered = json.loads(subprocess.run(["node", os.path.join(ROOT, "scripts", "render-variants.js"), anchors_bin, rp],
                                              capture_output=True, text=True, check=True, cwd=ROOT).stdout)
+        # the renderer draws every size in the 24u grid; a size master is drawn in its own grid
+        for q in requests:
+            k = "|".join(str(x) for x in (q["icon"], q["style"], q["weight"], q["size"]))
+            if q["size"] != 24 and rendered.get(k):
+                rendered[k] = _scale_svg(rendered[k], q["size"] / 24.0)
         os.unlink(rp)
     records, keep, pending = [], {}, []
     for n, L in man["icons"].items():
@@ -314,7 +364,7 @@ def main():
                 def gate(score, svg):
                     if not svg or score < a.threshold:
                         return False, None
-                    cmp = glyph_score.compare_features(master_svg, svg)
+                    cmp = compare(master_svg, svg)
                     return glyph_score.structure_matches(cmp) and contained(svg, master_svg), cmp
                 ok, cmp = gate(nom_score, nom_svg)
                 if ok:
@@ -324,19 +374,19 @@ def main():
                     ok, cmp = gate(best_score, best_svg)
                     score, svg = best_score, best_svg
                     if ok:
-                        morphs = [["weight", dict(placement, delta=best_d)]]
+                        morphs = [morph_of(m, dict(placement, delta=best_d))]
                         rec["params"] = dict(placement, delta=best_d)
                 rec["set_default_score"] = round(nom_score, 4)
                 if best_d is not None:
                     rec["fit"] = dict(placement, delta=best_d, score=round(best_score, 4))
-                cmp = cmp if cmp is not None else (glyph_score.compare_features(master_svg, svg) if svg else
+                cmp = cmp if cmp is not None else (compare(master_svg, svg) if svg else
                                                    {"missing": [("body", [12, 12])], "extra": [], "merged": [], "split": []})
                 structure = glyph_score.structure_matches(cmp)
                 contain = None if not svg or contained(svg, master_svg) else ["containment: outside the grid"]
             else:
                 svg = rendered.get(k)
                 score = glyph_score.iou(svg, master_svg) if svg else 0.0
-                cmp = glyph_score.compare_features(master_svg, svg) if svg else {"missing": [("body", [12, 12])], "extra": [], "merged": [], "split": []}
+                cmp = compare(master_svg, svg) if svg else {"missing": [("body", [12, 12])], "extra": [], "merged": [], "split": []}
                 structure = glyph_score.structure_matches(cmp)
                 contain = rendered.get("_flags", {}).get(k)
             rec.update(score=round(score, 4), structure={kk: v for kk, v in cmp.items() if v})
@@ -356,7 +406,7 @@ def main():
                 rec["reason"] = "overlap" if score < a.threshold else ("structure" if not structure else "containment")
                 keep[n].append(m)
                 if modulate and best_d is not None:
-                    pending.append((n, m, rec, [["weight", dict(placement, delta=best_d)]]))
+                    pending.append((n, m, rec, [morph_of(m, dict(placement, delta=best_d))]))
             records.append(rec)
     if modulate and a.deltas == "on":
         add_deltas(man, keep, records, pending, is_anchor, a, params)

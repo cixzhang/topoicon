@@ -57,6 +57,8 @@
       doc: 'Margin inside the frame that moved points may not cross, SVG units (the live area edge).' },
     frameMin: { type: 'number', default: 0, min: -24, max: 24, doc: 'Frame edge (left and top), SVG units.' },
     frameMax: { type: 'number', default: 24, min: 0, max: 48, doc: 'Frame edge (right and bottom), SVG units.' },
+    sizeBoostPer8px: { type: 'number', default: 0.25, min: -2, max: 2,
+      doc: 'GR9: extra weight per side, in px at the target size, for each 8px below 24 (small icons are drawn heavier). Fitted on the drawn Heroicons 20/16 masters: median +0.15px at 20, +0.25px at 16.' },
     precision: { type: 'number', default: 3, min: 0, max: 6,
       doc: 'Decimals in the output path data.' },
   };
@@ -560,13 +562,39 @@
     return apply(prepare(paths, params), delta);
   }
 
-  function toSvg(paths) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' + paths.map(function (p) {
+  // Scale path data by k, keeping every command letter and number in place
+  // (arc rotation and flags do not scale), so the point structure is kept.
+  function scalePaths(paths, k, dec) {
+    var digits = dec === undefined ? 3 : dec;
+    return paths.map(function (p) {
+      var out = '', cmd = '', idx = 0;
+      tokenize(p.d).forEach(function (tok) {
+        cmd = tok[0];
+        out += cmd + tok[1].map(function (v, j) {
+          var arc = (cmd === 'A' || cmd === 'a') && (j % 7 === 2 || j % 7 === 3 || j % 7 === 4);
+          return arc ? String(v) : fmt(v * k, digits);
+        }).join(' ');
+      });
+      var r = { rule: p.rule, d: out };
+      if (p.role) r.role = p.role;
+      return r;
+    });
+  }
+
+  // GR9 size boost: extra weight per side (px at the target size).
+  function sizeBoost(px, params) {
+    var p = params || resolveParams();
+    return (24 - px) / 8 * p.sizeBoostPer8px;
+  }
+
+  function toSvg(paths, size) {
+    var s = size || 24;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + s + ' ' + s + '">' + paths.map(function (p) {
       return '<path d="' + p.d + '"' + (p.rule === 'evenodd' ? ' fill-rule="evenodd"' : '') + '/>';
     }).join('') + '</svg>';
   }
 
-  return { PARAMS: PARAMS, resolveParams: resolveParams, deltaForWeight: deltaForWeight,
+  return { PARAMS: PARAMS, resolveParams: resolveParams, deltaForWeight: deltaForWeight, scalePaths: scalePaths, sizeBoost: sizeBoost,
            parse: parse, prepare: prepare, apply: apply, weight: weight, toSvg: toSvg,
            startTangent: startTangent, endTangent: endTangent, pointAt: pointAt };
 }));

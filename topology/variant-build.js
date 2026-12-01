@@ -7,7 +7,8 @@
  * Source variant: the style's anchor (key = style name); the anchor of a
  * style other than the base style comes from the base style's anchor
  * (opts.baseStyle, default 'outline'). A variant without a record uses the
- * set's default morphs (weight at the declared stroke rate), so a glyph
+ * set's default morphs (weight at the declared stroke rate; below 24px, size:
+ * the 24px drawing scaled, plus the GR9 size boost), so a glyph
  * stores only overrides, deltas and rare drawn paths.
  * opts.params: set-level weight-modulation parameters (TopoModulate.PARAMS).
  */
@@ -25,6 +26,13 @@
       Object.keys(params).forEach(function (k) { if (k !== 'delta') own[k] = params[k]; });
       return M.weight(paths, params.delta || 0, M.resolveParams(setParams, own));
     },
+    // GR9: scale the 24px drawing to px, then modulate by delta (px per side
+    // at the target size) inside a px frame. Output is in px coordinates.
+    size: function (paths, params, setParams) {
+      var px = params.px || 24, own = { frameMax: px };
+      Object.keys(params).forEach(function (k) { if (k !== 'delta' && k !== 'px') own[k] = params[k]; });
+      return M.weight(M.scalePaths(paths, px / 24), params.delta || 0, M.resolveParams(setParams, own));
+    },
   };
 
   function keyOf(style, weight, size, anchorWeight) {
@@ -41,20 +49,23 @@
     var variants = icon.variants || icon;
     var key = keyOf(style, weight, size, P.anchorWeight);
     var v = variants[key];
-    if (v && v.exact && !v.morphs && !v.delta) return { paths: v.exact, source: 'drawn' };
+    if (v && v.exact && !v.morphs && !v.delta) return { paths: v.exact, source: 'drawn', size: size };
     var anchorKey = style;
     var sourceKey = key === anchorKey ? (style === baseStyle ? null : baseStyle) : anchorKey;
     if (!sourceKey) throw new Error('the base anchor ' + key + ' has no exact path');
     var src = materialize(icon, { style: sourceKey === baseStyle ? baseStyle : style, weight: P.anchorWeight, size: 24 }, o).paths;
-    var morphs = v ? (v.morphs || []) : (key === anchorKey ? [] : [['weight', { delta: M.deltaForWeight(weight, P) }]]);
+    var dflt = size !== 24
+      ? [['size', { px: size, delta: M.sizeBoost(size, P) + M.deltaForWeight(weight, P) * size / 24 }]]
+      : [['weight', { delta: M.deltaForWeight(weight, P) }]];
+    var morphs = v ? (v.morphs || []) : (key === anchorKey ? [] : dflt);
     var out = src;
     morphs.forEach(function (m) {
       var fn = MORPHS[m[0]];
       if (!fn) throw new Error('unknown morph: ' + m[0]);
       out = fn(out, m[1] || {}, o.params);
     });
-    if (v && v.delta) return { paths: PD.decode(v.delta, out, src), source: 'delta' };
-    return { paths: out, source: v ? 'generated' : 'generated-default' };
+    if (v && v.delta) return { paths: PD.decode(v.delta, out, src), source: 'delta', size: size };
+    return { paths: out, source: v ? 'generated' : 'generated-default', size: size };
   }
 
   return { MORPHS: MORPHS, materialize: materialize, keyOf: keyOf };
