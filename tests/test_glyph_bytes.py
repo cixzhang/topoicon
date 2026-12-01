@@ -62,3 +62,19 @@ class SetBytesTest(GlyphBytesTest):
             self.assertGreater(s["bytes"][k], 0, k)
         self.assertLessEqual(s["bytes"]["topoicon_anchors_exact"], s["bytes"]["topoicon_anchors"])
         self.assertEqual(s["with_code"]["topoicon_anchors"], s["bytes"]["topoicon_anchors"] + self.report["code_gz_total"])
+
+
+class CodeChunksTest(GlyphBytesTest):
+    def test_code_is_reported_per_chunk_a_page_loads(self):
+        chunks = self.report["code_chunks"]
+        self.assertEqual(list(chunks), ["first_load", "morphs", "topology"])
+        for name, row in chunks.items():
+            self.assertGreater(row["gz"], 0, name)
+
+    def test_brotli_is_reported_beside_gzip_when_available(self):
+        try:
+            import brotli  # noqa: F401
+        except ImportError:
+            self.skipTest("no brotli module")
+        b = self.report["set"]["bytes_br"]
+        self.assertLess(b["topoicon_anchors_exact"], self.report["set"]["bytes"]["topoicon_anchors_exact"] * 1.2)

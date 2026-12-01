@@ -37,11 +37,51 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src")); sys.path.insert(0, os.path.join(ROOT, "topology"))
 import encode_v3 as E3  # noqa: E402
 
-CODE = ["topology/renderer.js", "topology/v3-decoder.js", "topology/icon-cache.js"]
+# Runtime code, in the chunks a page loads: first load (show stored paths),
+# then on demand for a theme switch (weight morphs), then topology transforms.
+CODE_CHUNKS = {"first_load": ["topology/core.js", "topology/icon-cache.js"],
+               "morphs": ["topology/modulate.js", "topology/variant-build.js"],
+               "topology": ["topology/v3-decoder.js", "topology/renderer.js"]}
+CODE = [p for chunk in CODE_CHUNKS.values() for p in chunk]
+
+
+def minified(path):
+    """Bytes of the file minified by esbuild, or None when esbuild is not installed."""
+    import shutil, subprocess
+    exe = shutil.which("esbuild") or (os.path.join(ROOT, "node_modules", ".bin", "esbuild")
+                                      if os.path.exists(os.path.join(ROOT, "node_modules", ".bin", "esbuild")) else None)
+    if not exe:
+        return None
+    r = subprocess.run([exe, "--minify", "--log-level=error", path], capture_output=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def code_chunks():
+    """gzip (and brotli, minified when esbuild is available) per runtime chunk."""
+    out = {}
+    for name, files in CODE_CHUNKS.items():
+        paths = [os.path.join(ROOT, p) for p in files if os.path.exists(os.path.join(ROOT, p))]
+        src = b"\n".join(open(p, "rb").read() for p in paths)
+        mins = [minified(p) for p in paths]
+        row = {"files": [os.path.relpath(p, ROOT) for p in paths], "gz": gz(src), "br": br(src)}
+        if paths and all(m is not None for m in mins):
+            m = b"\n".join(mins)
+            row.update(min_gz=gz(m), min_br=br(m))
+        out[name] = row
+    return out
 
 
 def gz(b):
     return len(gzip.compress(b, 9))
+
+
+def br(b):
+    """brotli -11 bytes, or None without the brotli module."""
+    try:
+        import brotli
+    except ImportError:
+        return None
+    return len(brotli.compress(b, quality=11))
 
 
 def encode(man, entries_by_icon):
@@ -61,9 +101,9 @@ def encode(man, entries_by_icon):
             os.unlink(out)
 
 
-def without_topology(model, keep=None):
-    """Bytes of the model with every variant's topology dropped (and only
-    the variants in keep, when given)."""
+def without_topology(model, keep=None, raw=False):
+    """gzip bytes of the model with every variant's topology dropped (and
+    only the variants in keep, when given); the serialized bytes with raw."""
     icons = {}
     for name, icon in model["icons"].items():
         vs = {}
@@ -73,7 +113,8 @@ def without_topology(model, keep=None):
             vs[key] = dict(v, surfaces=[], critical=None)
             vs[key].pop("roles", None)
         icons[name] = {"variants": vs}
-    return gz(E3.serialize_model(dict(model, loops=[], icons=icons)))
+    data = E3.serialize_model(dict(model, loops=[], icons=icons))
+    return data if raw else gz(data)
 
 
 def svg_inner(text):
@@ -128,17 +169,24 @@ def font_woff2(files):
 
 
 def set_totals(man, files, package_dir, anchors_entries):
-    """Full-gamut bytes for the whole set, every variant, each way of shipping it."""
+    """Full-gamut bytes for the whole set, every variant, each way of
+    shipping it: gzip, and brotli (None without the brotli module)."""
     pkg_bin = os.path.join(package_dir, "model.bin")
     anchors, model = encode(man, anchors_entries)
+    bundle = b"".join(open(f, "rb").read() for f in files)
+    spr = sprite(files)
+    pkg = open(pkg_bin, "rb").read() if os.path.exists(pkg_bin) else None
+    exact = without_topology(model, raw=True)
     out = {"svg_files": sum(gz(open(f, "rb").read()) for f in files),
-           "svg_bundle": gz(b"".join(open(f, "rb").read() for f in files)),
-           "svg_sprite": gz(sprite(files)),
+           "svg_bundle": gz(bundle),
+           "svg_sprite": gz(spr),
            "icon_font_woff2": font_woff2(files),
-           "topoicon_package": gz(open(pkg_bin, "rb").read()) if os.path.exists(pkg_bin) else None,
+           "topoicon_package": gz(pkg) if pkg else None,
            "topoicon_anchors": anchors,
-           "topoicon_anchors_exact": without_topology(model)}
-    return out
+           "topoicon_anchors_exact": gz(exact)}
+    out_br = {"svg_bundle": br(bundle), "svg_sprite": br(spr),
+              "topoicon_package": br(pkg) if pkg else None, "topoicon_anchors_exact": br(exact)}
+    return out, out_br
 
 
 def ratio(x, d):
@@ -184,7 +232,7 @@ def main():
         glyphs.append(row)
     code = {p: gz(open(os.path.join(ROOT, p), "rb").read()) for p in CODE if os.path.exists(os.path.join(ROOT, p))}
     all_files = [m["file"] for _n, entries in sorted(man["icons"].items()) for m in entries]
-    totals = set_totals(man, all_files, a.package,
+    totals, totals_br = set_totals(man, all_files, a.package,
                         {n: [m for m in L if is_anchor(m)] for n, L in man["icons"].items()})
     one_svg = sum(g["gz"]["svg_default"] for g in glyphs)
     summary = {}
@@ -196,7 +244,9 @@ def main():
     worst = sorted(glyphs, key=lambda g: -g["ratio"]["package"])[:10]
     code_total = sum(code.values())
     report = {"glyphs": len(glyphs), "summary": summary, "code_gz": code, "code_gz_total": code_total,
+              "code_chunks": code_chunks(),
               "set": {"variants": len(all_files), "one_default_svg_per_glyph": one_svg, "bytes": totals,
+                      "bytes_br": totals_br,
                       "with_code": {k: v + code_total for k, v in totals.items()
                                     if k.startswith("topoicon") and v is not None}},
               "worst_package": [{"icon": g["icon"], "ratio": g["ratio"]["package"], "shipped_drawn": g["shipped_drawn"],
@@ -204,7 +254,7 @@ def main():
               "per_glyph": glyphs}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     json.dump(report, open(a.out, "w"), indent=1)
-    print(json.dumps({k: report[k] for k in ("glyphs", "summary", "code_gz_total", "set", "worst_package")}, indent=1))
+    print(json.dumps({k: report[k] for k in ("glyphs", "summary", "code_gz_total", "code_chunks", "set", "worst_package")}, indent=1))
 
 
 if __name__ == "__main__":
