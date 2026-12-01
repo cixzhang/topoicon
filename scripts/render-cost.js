@@ -141,7 +141,8 @@ function pageRun() {
 //                idle slices; max_glyph_ms is the longest slice
 // total_ms is main-thread time for the whole page; max_glyph_ms is the
 // slowest single build (the longest task if builds are split across
-// frames); per_distinct_ms = total_ms / distinct.
+// frames); per_distinct_ms = total_ms / distinct. total_ms and
+// max_glyph_ms are each the median over the 3 runs.
 const PAGES = [{instances: 100, distinct: 25}, {instances: 300, distinct: 60}];
 const THEMES = {base: {weight: 0, size: 24}, weight: {weight: 0.25, size: 24}, size: {weight: 0, size: 16},
                 theme2: {weight: 0.5, size: 20}};
@@ -199,9 +200,12 @@ function onDemandPage(spec) {
   for (const [k, run] of Object.entries(scenarios)) {
     const runs = [];
     for (let r = 0; r < 3; r++) { const p = fresh(); parse.push(p.parseMs); runs.push(run(p)); }
+    // Medians of the 3 runs, each on its own: one garbage-collection pause
+    // in one run moves neither the total nor the longest task.
+    const maxGlyph = runs.map((r) => r.max_glyph_ms).sort((a, b) => a - b)[1];
     runs.sort((a, b) => a.total_ms - b.total_ms);
     const m = runs[1];
-    out[k] = {total_ms: +m.total_ms.toFixed(2), max_glyph_ms: +m.max_glyph_ms.toFixed(2),
+    out[k] = {total_ms: +m.total_ms.toFixed(2), max_glyph_ms: +maxGlyph.toFixed(2),
               per_distinct_ms: +(m.total_ms / spec.distinct).toFixed(3)};
     if (m.decode_ms !== undefined) out[k].decode_ms = +m.decode_ms.toFixed(2);
   }
