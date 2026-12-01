@@ -1,0 +1,52 @@
+"""Per-glyph shipped bytes (scripts/glyph-bytes.py). Run: python3 -m unittest discover tests"""
+import json, os, subprocess, sys, tempfile, unittest
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+FIX = os.path.join("test", "fixtures", "delta", "manifest.json")
+
+
+def run(*args):
+    r = subprocess.run([sys.executable, *args], capture_output=True, text=True, cwd=ROOT)
+    assert r.returncode == 0, r.stderr[-2000:]
+    return r
+
+
+class GlyphBytesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        pkg = tempfile.mkdtemp()
+        run(os.path.join("scripts", "package-glyphs.py"), "--masters", FIX, "--out", pkg)
+        out = os.path.join(pkg, "glyph-bytes.json")
+        run(os.path.join("scripts", "glyph-bytes.py"), "--masters", FIX, "--package", pkg, "--out", out)
+        cls.report = json.load(open(out))
+        cls.pkg = json.load(open(os.path.join(pkg, "manifest.json")))
+
+    def test_every_glyph_with_a_default_svg_is_measured(self):
+        self.assertEqual([g["icon"] for g in self.report["per_glyph"]], ["ring", "ring-respelled"])
+
+    def test_ratios_are_bytes_over_the_default_svg(self):
+        for g in self.report["per_glyph"]:
+            for k, r in g["ratio"].items():
+                self.assertAlmostEqual(r, g["gz"][k] / g["gz"]["svg_default"], places=3)
+
+    def test_dropping_parts_never_adds_bytes(self):
+        for g in self.report["per_glyph"]:
+            b = g["gz"]
+            self.assertLessEqual(b["base"], b["anchors_exact"])
+            self.assertLessEqual(b["anchors_exact"], b["anchors"])
+            self.assertLessEqual(b["anchors"], b["package"])
+
+    def test_the_package_slice_counts_only_variants_that_ship(self):
+        drawn = {}
+        for r in self.pkg:
+            if r["source"] not in ("anchor", "generated"):
+                drawn[r["icon"]] = drawn.get(r["icon"], 0) + 1
+        for g in self.report["per_glyph"]:
+            self.assertEqual(g["shipped_drawn"], drawn.get(g["icon"], 0))
+
+    def test_shared_code_is_reported_once(self):
+        self.assertGreater(self.report["code_gz_total"], 0)
+        self.assertNotIn("code", self.report["per_glyph"][0]["gz"])
+
+
+if __name__ == "__main__":
+    unittest.main()
