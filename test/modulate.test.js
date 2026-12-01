@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const TOPO = path.join(__dirname, '..', 'topology');
 const M = require(path.join(TOPO, 'modulate.js'));
-const PD = require(path.join(TOPO, 'point-delta.js'));
+const PD = require(path.join(TOPO, 'point-delta-encode.js'));
 const TV = require(path.join(TOPO, 'variant-build.js'));
 
 const RING = [{ rule: 'nonzero', d: 'M4 4H20V20H4Z M8 8V16H16V8Z' }];

@@ -9,7 +9,7 @@
 // the runtime decoder. out: {key: {hex, bytes, fullBytes, svg} | {error}}
 // where svg is the decoded variant (for the gate when tolerance > 0).
 const M = require('../topology/modulate.js');
-const PD = require('../topology/point-delta.js');
+const PD = require('../topology/point-delta-encode.js');
 const TV = require('../topology/variant-build.js');
 
 let input = '';
