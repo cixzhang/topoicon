@@ -574,10 +574,7 @@
     return out;
   }
 
-  // lens and total are optional: a caller that samples one polygon many
-  // times passes them once, so a sample costs one walk instead of a
-  // fresh length table (resampling was O(n x m) allocations of hypot).
-  // The walk itself is unchanged, so the result is bit-identical.
+  // lens/total: optional, precomputed by callers that sample one polygon often.
   function pointOnPoly(poly, s, lens, total) {
     if (!lens) {
       lens = segLengths(poly);
@@ -698,7 +695,7 @@
       return resampleClosed(poly, n, startPt);
     }
     var lens = segLengths(poly);
-    var totalLen = lens.reduce(function (a, b) { return a + b; }, 0);   // pointOnPoly's own total
+    var totalLen = lens.reduce(function (a, b) { return a + b; }, 0);
     var acc = [0];
     for (var i = 0; i < lens.length; i++) acc.push(acc[i] + lens[i]);
     var total = acc[acc.length - 1];
