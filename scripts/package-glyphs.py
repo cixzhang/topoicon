@@ -27,6 +27,8 @@ the generated output (when the structures align and it is < 80% of the full
 path's bytes), else the drawn master. Delta variants are stored as drawn
 masters in model.bin until the decoder reads deltas.
   summary.json     gzip bytes: every master exact vs the package
+  package-manifest.json  the entries model.bin holds (exact files, morph
+                   parameters, deltas), in the --masters manifest shape
 """
 import argparse, gzip, json, os, subprocess, sys, tempfile
 from multiprocessing import Pool
@@ -283,6 +285,8 @@ def main():
         package["topology"] = "none"
     pkg_bin = os.path.join(a.out, "model.bin")
     encode(package, pkg_bin)
+    # what model.bin holds, per glyph (for per-glyph bytes: encode one glyph's entries alone)
+    json.dump(package, open(os.path.join(a.out, "package-manifest.json"), "w"), indent=1)
     full_bin = os.path.join(a.out, "all-masters.bin")
     encode(man, full_bin)
     bare_bin = os.path.join(a.out, "all-masters-no-topology.bin")
