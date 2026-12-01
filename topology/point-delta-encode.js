@@ -5,9 +5,10 @@
  *   TopoPointDeltaEncode.fullBytes(masterPaths) -> bytes of the master stored in full
  *
  * toleranceU (SVG units, default PARAMS.deltaTolerance): a residual smaller
- * than this is left out, so the decoded master is near-exact: every number
- * within toleranceU of the drawing (whole steps of the drawing's last
- * decimal; 0 = exact). Cindy chose near-exact on 12/01 (decision card
+ * than this is left out, so the decoded master is near-exact: its outline
+ * stays within toleranceU of the drawing (every number moves by whole steps
+ * of the drawing's last decimal, and a path whose outline would move further,
+ * such as an arc near a half circle, is coded exactly; 0 = exact). Cindy chose near-exact on 12/01 (decision card
  * 938941522520076, option B).
  *
  * The stream format is described in point-delta.js. This module re-exports
@@ -28,7 +29,7 @@
   // Named, typed parameters (set level; a glyph or build may override).
   var PARAMS = {
     deltaTolerance: { type: 'number', default: 0.02, min: 0, max: 0.1,
-      doc: 'Largest error a stored point delta may leave, in SVG units (0.02 = 1/50 px at 24 px). 0 = exact.' },
+      doc: 'Largest distance a stored point delta may move the outline from the drawing, in SVG units (0.02 = 1/50 px at 24 px). 0 = exact.' },
   };
   function toleranceOf(t) {
     var v = t === undefined || t === null ? PARAMS.deltaTolerance.default : t;
@@ -105,6 +106,59 @@
     return ops;   // [0, n] copy, [1, letters] insert, [2, n] skip predicted
   }
 
+
+  // Geometry of a segment at fixed parameters (1/1000 u), for the near-exact
+  // check: points at the same t on the drawn and decoded segment. Their
+  // distance bounds how far the decoded outline is from the drawing.
+  var GEO_T = 16;
+  function arcAt(x1, y1, a) {
+    var rx = Math.abs(a[0]), ry = Math.abs(a[1]), phi = a[2] / 1000 * Math.PI / 180, fa = a[3] ? 1 : 0, fs = a[4] ? 1 : 0, x2 = a[5], y2 = a[6];
+    if (!rx || !ry) return function (t) { return [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]; };
+    var c = Math.cos(phi), sn = Math.sin(phi), dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+    var xp = c * dx + sn * dy, yp = -sn * dx + c * dy, L = xp * xp / (rx * rx) + yp * yp / (ry * ry);
+    if (L > 1) { rx *= Math.sqrt(L); ry *= Math.sqrt(L); }
+    var num = Math.max(0, rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp);
+    var den = rx * rx * yp * yp + ry * ry * xp * xp, k = den ? Math.sqrt(num / den) : 0;
+    if (fa === fs) k = -k;
+    var cxp = k * rx * yp / ry, cyp = -k * ry * xp / rx;
+    var cx = c * cxp - sn * cyp + (x1 + x2) / 2, cy = sn * cxp + c * cyp + (y1 + y2) / 2;
+    var ang = function (ux, uy, vx, vy) { return Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); };
+    var t1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry), dt = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
+    if (!fs && dt > 0) dt -= 2 * Math.PI; else if (fs && dt < 0) dt += 2 * Math.PI;
+    return function (t) { var th = t1 + dt * t, ex = rx * Math.cos(th), ey = ry * Math.sin(th); return [c * ex - sn * ey + cx, sn * ex + c * ey + cy]; };
+  }
+  function bez(P) { return function (t) { var u = 1 - t; return [u*u*u*P[0][0] + 3*u*u*t*P[1][0] + 3*u*t*t*P[2][0] + t*t*t*P[3][0], u*u*u*P[0][1] + 3*u*u*t*P[1][1] + 3*u*t*t*P[2][1] + t*t*t*P[3][1]]; }; }
+  // state: {cur, start, c2, q}; returns the point function and advances state
+  function segGeo(U, n, st) {
+    var cur = st.cur, f, end, c2 = null, q = null;
+    if (U === 'M') { end = [n[0], n[1]]; st.start = end; f = function () { return end; }; }
+    else if (U === 'L' || U === 'H' || U === 'V' || U === 'Z') {
+      end = U === 'L' ? [n[0], n[1]] : U === 'H' ? [n[0], cur[1]] : U === 'V' ? [cur[0], n[0]] : st.start;
+      f = function (t) { return [cur[0] + (end[0] - cur[0]) * t, cur[1] + (end[1] - cur[1]) * t]; };
+    } else if (U === 'C' || U === 'S') {
+      var p1 = U === 'C' ? [n[0], n[1]] : (st.c2 ? [2 * cur[0] - st.c2[0], 2 * cur[1] - st.c2[1]] : cur);
+      c2 = U === 'C' ? [n[2], n[3]] : [n[0], n[1]]; end = U === 'C' ? [n[4], n[5]] : [n[2], n[3]];
+      f = bez([cur, p1, c2, end]);
+    } else if (U === 'Q' || U === 'T') {
+      q = U === 'Q' ? [n[0], n[1]] : (st.q ? [2 * cur[0] - st.q[0], 2 * cur[1] - st.q[1]] : cur); end = U === 'Q' ? [n[2], n[3]] : [n[0], n[1]];
+      f = bez([cur, [cur[0] + 2 / 3 * (q[0] - cur[0]), cur[1] + 2 / 3 * (q[1] - cur[1])], [end[0] + 2 / 3 * (q[0] - end[0]), end[1] + 2 / 3 * (q[1] - end[1])], end]);
+    } else { end = [n[5], n[6]]; f = arcAt(cur[0], cur[1], n); }
+    st.cur = end; st.c2 = c2; st.q = q;
+    return f;
+  }
+  // Largest distance (1/1000 u) between the drawn and decoded outline of a path.
+  function geoError(segs) {
+    var a = { cur: [0, 0], start: [0, 0] }, b = { cur: [0, 0], start: [0, 0] }, worst = 0;
+    for (var i = 0; i < segs.length; i++) {
+      var s = segs[i], fa = segGeo(s.U, s.abs, a), fb = segGeo(s.U, s.dec || s.abs, b);
+      for (var k = 0; k <= GEO_T; k++) {
+        var pa = fa(k / GEO_T), pb = fb(k / GEO_T);
+        worst = Math.max(worst, Math.hypot(pa[0] - pb[0], pa[1] - pb[1]));
+      }
+    }
+    return worst;
+  }
+
   // One master path against one predicted path (d text, or '' for none).
   function encodePath(w, mp, pd, toleranceU, err) {
     var ex = exactTokens(mp.d);
@@ -159,6 +213,14 @@
       prevMatch = j;
       k++;
     }
+    if (tol) {
+      // near-exact means the OUTLINE stays within the tolerance, not only each
+      // number: an arc close to a half circle moves its centre far when its
+      // radius or ends move a little. Such a path is coded exactly instead.
+      var geo = geoError(segs);
+      if (geo > (toleranceU || 0) * 1000 + 1e-6) return 'exact';
+      if (err) err.max = Math.max(err.max, geo);
+    }
     return true;
   }
 
@@ -179,7 +241,9 @@
       var best = null, bestIdx = 0, bestErr = 0;
       for (var c = -1; c < cands.length; c++) {
         var t = new Writer(), err = { max: 0 };
-        if (!encodePath(t, masterPaths[p], c < 0 ? '' : cands[c].d, tolU, err)) return null;
+        var ok = encodePath(t, masterPaths[p], c < 0 ? '' : cands[c].d, tolU, err);
+        if (ok === 'exact') { t = new Writer(); err = { max: 0 }; ok = encodePath(t, masterPaths[p], c < 0 ? '' : cands[c].d, 0, err); }
+        if (!ok) return null;
         if (!best || t.b.length < best.length) { best = t.b; bestIdx = c + 1; bestErr = err.max; }
       }
       var copy = bestIdx > 0 && sameValues(masterPaths[p], cands[bestIdx - 1]);

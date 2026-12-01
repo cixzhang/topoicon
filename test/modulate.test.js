@@ -200,3 +200,12 @@ test('near-exact deltas: the tolerance is a declared parameter (0.02u), in SVG u
   const r = PD.encodeReport(fine, pred, CUBIC_DISC);
   assert.ok(r.maxErrorU <= 0.02 + 1e-9 && r.maxErrorU > 0.002, String(r.maxErrorU));
 });
+
+test('near-exact deltas keep the OUTLINE within the tolerance: an arc near a half circle is coded exactly', () => {
+  // radius 8.01 on a 16u chord: rounding the radius to 7.99 (0.02u) would move the arc's centre 0.4u
+  const master = [{ rule: 'nonzero', d: 'M4 12a8.01 8.01 0 0 0 16 0z' }];
+  const pred = [{ rule: 'nonzero', d: 'M4 12a8.04 8.04 0 0 0 16 0z' }];
+  const r = PD.encodeReport(master, pred, [], 0.02);
+  assert.ok(r.maxErrorU <= 0.02 + 1e-9, String(r.maxErrorU));
+  assert.equal(PD.decode(r.bytes, pred, [])[0].d, 'M4 12a8.01 8.01 0 0 0 16 0z');
+});
