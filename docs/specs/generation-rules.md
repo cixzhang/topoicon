@@ -51,6 +51,8 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Exceptions / flags:** none. A transform requested by the caller
   (mirroring) wraps the master; it does not edit it.
 
+- **Exception (12/01):** a master stored as a point delta (GR17) is near-exact: every number within `deltaTolerance` (0.02u) of the drawing, by Cindy's decision on card 938941522520076.
+
 #### GR1 experiment — delta-coded exact masters (measured, not adopted)
 
 - **Idea:** store each non-anchor master as residuals against a prediction, variable-font style, instead of as a full path. Decoding is prediction plus residual, and is exact.
@@ -539,11 +541,11 @@ A drawn master that misses the gate ships as residuals against its morph output 
 - **Correspondence is geometric**, not by command letter: each on-curve point of the master is matched to the nearest on-curve point of the prediction in order (dynamic programming, gaps allowed). The production drawings switch a corner between a cubic and an arc, or add a point, between weights in 300 of 400 cells, so letter alignment (the measured-and-rejected experiment above) could not share their structure.
 - **Prediction:** an endpoint comes from its matched point; control points and arc parameters come from the matched prediction segment converted to the master's command (cubic ↔ arc ↔ line); the previous endpoint's residual is added to the next prediction (neighbouring points drift together). Each path picks its best candidate: a morph-output path, an unmodulated source path (a part that does not change with weight costs one byte), or none.
 - **Stream:** per path a candidate index (or a 1-byte copy flag), the fill rule, the master's decimals, a letter edit script against the prediction's letters, then per segment a header (match + a bit per non-zero residual) and the non-zero residuals on the master's own decimal grid.
-- **Exact:** decoding gives the same command tokens and values as the drawing. A master spelled in a way the decoder cannot rebuild (an explicit repeated letter) is refused at encode time and ships drawn. The packager decodes every delta with the runtime decoder before it ships.
+- **Exact or near-exact:** decoding gives the same command tokens as the drawing, and values equal to it (tolerance 0) or within the tolerance (below). A master spelled in a way the decoder cannot rebuild (an explicit repeated letter) is refused at encode time and ships drawn. The packager decodes every delta with the runtime decoder before it ships.
 - **Per glyph:** a glyph keeps its deltas only when together they shrink its gzip slice (gzip already shares repeated numbers between a glyph's drawings).
 - **Anchors first:** the packager decides each style anchor (fill morph, else a delta on the base anchor, else the drawing) before any other cell of that style. Every other cell of the style is fitted and coded against the anchor the runtime builds, not against the drawn anchor: a fill-built anchor passes the gate but is not number-identical to its drawing, so a delta coded against the drawing decodes wrong at runtime.
 - **Verify:** after writing `model.bin`, the packager builds every stored variant the way the runtime does (`scripts/materialize.js`) and checks it against its drawing: a morph must pass the gate; a delta must decode exactly (or, with a tolerance, pass the gate). A cell that fails ships its drawing (`reason: "verify"`); an anchor that fails stops the build.
-- **Tolerance** (`--delta-tolerance`, default 0 = exact): residuals smaller than *t* steps of the master's last decimal are left out. A lossy delta must then pass the gate (≥ 0.97, same parts) like a generated variant.
+- **Near-exact by default** (Cindy 12/01, decision card 938941522520076, option B: "allow 0.02u tolerance on fixes"): a stored point delta may leave an error up to `deltaTolerance` (declared in `topology/point-delta-encode.js`, default 0.02u = 1/50 px at 24 px; the manifest's `params.deltaTolerance` or `--delta-tolerance` override it; 0 = exact). The tolerance is taken in whole steps of the drawing's own last decimal. A delta that leaves any error must pass the gate (≥ 0.97, same parts, inside the frame) like a generated variant, and the manifest records its largest error (`delta_max_error_u`). Drawn masters that ship as their full path stay exact.
 
 ## Iconographic roles (rules in designer vocabulary)
 

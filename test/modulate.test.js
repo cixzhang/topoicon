@@ -74,7 +74,7 @@ test('prepare once, apply many: same result as weight()', () => {
 test('point delta: decodes to the drawn master exactly, and a near master costs little', () => {
   const master = [{ rule: 'nonzero', d: 'M12 4.9c3.4 0 6.1 2.75 6.1 6.1s-2.7 6.15-6.1 6.15S5.9 14.4 5.9 11 8.6 4.9 12 4.9z' }];
   const pred = M.weight(CUBIC_DISC, 0.12);
-  const bytes = PD.encode(master, pred, CUBIC_DISC);
+  const bytes = PD.encode(master, pred, CUBIC_DISC, 0);
   assert.ok(bytes);
   const back = PD.decode(bytes, pred, CUBIC_DISC);
   assert.equal(back[0].rule, 'nonzero');
@@ -86,7 +86,7 @@ test('point delta: different spelling (arc vs cubic) and a re-ordered path still
   const a = [{ rule: 'nonzero', d: 'M2 2H8V8H2Z' }, { rule: 'evenodd', d: 'M12 6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6 2.69-6 6-6z' }];
   const m = [{ rule: 'evenodd', d: 'M12 5.88a6.12 6.12 0 1 1 0 12.24A6.12 6.12 0 0 1 12 5.88z' }, { rule: 'nonzero', d: 'M2 2h6v6H2z' }];
   const pred = M.weight(a, 0.12);
-  const back = PD.decode(PD.encode(m, pred, a), pred, a);
+  const back = PD.decode(PD.encode(m, pred, a, 0), pred, a);
   assert.deepEqual(back.map((p) => p.rule), ['evenodd', 'nonzero']);
   assert.deepEqual(back.map((p) => nums(p.d)), m.map((p) => nums(p.d)));
   assert.deepEqual(back.map((p) => PD.exactTokens(p.d).tokens), m.map((p) => PD.exactTokens(p.d).tokens));
@@ -95,7 +95,7 @@ test('point delta: different spelling (arc vs cubic) and a re-ordered path still
 test('point delta with a tolerance stays within it', () => {
   const master = [{ rule: 'nonzero', d: 'M12 4.91c3.4 0 6.11 2.75 6.11 6.1s-2.71 6.15-6.11 6.15S5.89 14.4 5.89 11 8.6 4.91 12 4.91z' }];
   const pred = M.weight(CUBIC_DISC, 0.12);
-  const exact = PD.encode(master, pred, CUBIC_DISC), lossy = PD.encode(master, pred, CUBIC_DISC, 2);
+  const exact = PD.encode(master, pred, CUBIC_DISC, 0), lossy = PD.encode(master, pred, CUBIC_DISC, 0.02);
   assert.ok(lossy.length <= exact.length);
   const back = nums(PD.decode(lossy, pred, CUBIC_DISC)[0].d), src = nums(master[0].d);
   assert.equal(back.length, src.length);
@@ -112,7 +112,7 @@ test('materialize: drawn path, set-default morph, per-variant morph, delta, and 
     outline: { exact: CUBIC_DISC },
     'outline@300': { exact: RING },
     'outline@700': { morphs: [['weight', { delta: 0.2 }]] },
-    'outline@600': { morphs: [['weight', { delta: 0.125 }]], delta: PD.encode(master600, pred600, CUBIC_DISC) },
+    'outline@600': { morphs: [['weight', { delta: 0.125 }]], delta: PD.encode(master600, pred600, CUBIC_DISC, 0) },
   } };
   assert.equal(TV.materialize(icon, { style: 'outline', weight: 300 }).source, 'drawn');
   assert.deepEqual(TV.materialize(icon, { style: 'outline', weight: 400 }).paths, M.weight(CUBIC_DISC, M.deltaForWeight(400)));
@@ -123,7 +123,7 @@ test('materialize: drawn path, set-default morph, per-variant morph, delta, and 
   // a filled anchor stored as a delta on the base (outline) anchor
   const filled = [{ rule: 'nonzero', d: 'M12 6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6 2.69-6 6-6zm0 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4z' }];
   assert.equal(PD.encode([{ rule: 'nonzero', d: 'M0 0L1 1L2 0z' }], CUBIC_DISC, []), null, 'a spelling the decoder cannot rebuild ships drawn');
-  icon.variants.filled = { delta: PD.encode(filled, CUBIC_DISC, []) };
+  icon.variants.filled = { delta: PD.encode(filled, CUBIC_DISC, [], 0) };
   const f = TV.materialize(icon, { style: 'filled', weight: 500 });
   assert.deepEqual(nums(f.paths[0].d), nums(filled[0].d));
   const f700 = TV.materialize(icon, { style: 'filled', weight: 700 });
@@ -183,4 +183,20 @@ test('lighter weights move frame points inward (as the drawn 300 masters do); he
   const lighter = M.weight(EDGE, -0.25)[0].d, heavier = M.weight(EDGE, 0.25)[0].d;
   assert.ok(lighter.startsWith('M0.25 8.25'), lighter);
   assert.ok(heavier.startsWith('M0 7.75'), heavier);
+});
+
+test('near-exact deltas: the tolerance is a declared parameter (0.02u), in SVG units, and the report gives the largest error', () => {
+  assert.equal(PD.PARAMS.deltaTolerance.default, 0.02);
+  const master = [{ rule: 'nonzero', d: 'M12 4.91c3.4 0 6.11 2.75 6.11 6.1s-2.71 6.15-6.11 6.15S5.89 14.4 5.89 11 8.6 4.91 12 4.91z' }];
+  const pred = M.weight(CUBIC_DISC, 0.12);
+  const dflt = PD.encodeReport(master, pred, CUBIC_DISC);
+  assert.equal(dflt.toleranceU, 0.02);
+  assert.ok(dflt.maxErrorU <= 0.02 + 1e-9, String(dflt.maxErrorU));
+  const exact = PD.encodeReport(master, pred, CUBIC_DISC, 0);
+  assert.equal(exact.maxErrorU, 0);
+  assert.ok(dflt.bytes.length <= exact.bytes.length);
+  // a 3-decimal drawing gets the same tolerance in its own (finer) steps
+  const fine = [{ rule: 'nonzero', d: 'M12 4.913c3.404 0 6.117 2.751 6.117 6.103s-2.713 6.152-6.117 6.152S5.887 14.4 5.887 11 8.6 4.913 12 4.913z' }];
+  const r = PD.encodeReport(fine, pred, CUBIC_DISC);
+  assert.ok(r.maxErrorU <= 0.02 + 1e-9 && r.maxErrorU > 0.002, String(r.maxErrorU));
 });
