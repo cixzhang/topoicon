@@ -66,6 +66,44 @@ test('a module-level singleton is shared by every caller', () => {
   assert.equal(require('../topology/icon-cache.js').shared, C.shared);
 });
 
+test('warm builds uncached requests ahead, then renders hit the cache', async () => {
+  const m = V3.decodeModel(V3.parse(bytes), {lazy: true});
+  const cache = C.create({renderer: R});
+  cache.render({icon: m.icons.bell, variant: 'outline', weight: 0.25});
+  const reqs = ['bell', 'heart', 'house', 'heart'].map((n) => ({icon: m.icons[n], variant: 'outline', weight: 0.25}));
+  const built = await cache.warm(reqs, {schedule: (fn) => fn()}).done;
+  assert.equal(built, 2, 'bell was cached and heart repeats');
+  const before = cache.stats().hits;
+  for (const r of reqs) cache.render(r);
+  assert.equal(cache.stats().hits - before, 4);
+  assert.equal(cache.render(reqs[1]).svg, R.SVGIcon(reqs[1]).svg);
+});
+
+test('warm yields after each slice of at most budgetMs', async () => {
+  const fake = {render: () => ({svg: ''}), SVGIcon: () => ({svg: ''})};
+  const cache = C.create({renderer: fake});
+  let clock = 0;
+  const slices = [];
+  let current = 0;
+  const reqs = []; for (let i = 0; i < 10; i++) reqs.push({icon: {}, weight: i});
+  fake.SVGIcon = () => { clock += 1; current++; return {svg: ''}; };
+  const built = await cache.warm(reqs, {budgetMs: 3, now: () => clock,
+    schedule: (fn) => { if (current) slices.push(current); current = 0; fn(); }}).done;
+  slices.push(current);
+  assert.equal(built, 10);
+  assert.deepEqual(slices, [3, 3, 3, 1]);
+});
+
+test('a cancelled warm builds nothing more', async () => {
+  const cache = C.create({renderer: {SVGIcon: () => ({svg: ''})}});
+  const reqs = []; for (let i = 0; i < 5; i++) reqs.push({icon: {}, weight: i});
+  let next = null;
+  const w = cache.warm(reqs, {budgetMs: 0, schedule: (fn) => { next = fn; }});
+  next(); w.cancel(); next();
+  assert.equal(await w.done, 1);
+  assert.equal(cache.stats().size, 1);
+});
+
 test('resampling with a precomputed length table gives bit-identical points', () => {
   let seed = 11;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
