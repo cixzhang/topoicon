@@ -33,7 +33,9 @@ class GlyphBytesTest(unittest.TestCase):
             b = g["gz"]
             self.assertLessEqual(b["base"], b["anchors_exact"])
             self.assertLessEqual(b["anchors_exact"], b["anchors"])
-            self.assertLessEqual(b["anchors"], b["package"])
+            # GR17 packages ship no topology, so the package can be smaller than
+            # the anchors with topology, never smaller than the base
+            self.assertLessEqual(b["base"], b["package"])
 
     def test_the_package_slice_counts_only_variants_that_ship(self):
         drawn = {}

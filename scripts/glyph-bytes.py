@@ -10,8 +10,10 @@ gzip -9 bytes of:
   svg_default    the default SVG file (outline, anchor weight, 24 px)
   svg_all        every drawn SVG of the glyph in one chunk (today's set)
   package        the glyph's slice of the package (scripts/package-glyphs.py):
-                 anchors (topology + exact path) + every variant that ships
-                 drawn or as a delta; generated variants ship nothing
+                 the entries in its package-manifest.json when present (GR17:
+                 anchors without topology, morph records, deltas, drawn
+                 masters); else anchors (topology + exact path) + every
+                 variant that ships drawn; generated variants ship nothing
   anchors        the anchors alone, topology + exact (every variant generated)
   anchors_exact  the anchors' exact paths alone, no topology (what a runtime
                  that generates from the exact path needs)
@@ -153,6 +155,8 @@ def main():
     man = json.load(open(a.masters))
     anchor_w = man.get("anchor_weight", 500)
     records = json.load(open(os.path.join(a.package, "manifest.json")))
+    pm = os.path.join(a.package, "package-manifest.json")
+    pkg_man = json.load(open(pm)) if os.path.exists(pm) else None
     source = {(r["icon"], r["style"], r["weight"], r["size"]): r for r in records}
     is_anchor = lambda m: m["weight"] == anchor_w and m["size"] == 24
     glyphs = []
@@ -164,7 +168,10 @@ def main():
         svg_all = gz(b"".join(open(m["file"], "rb").read() for m in entries))
         shipped = [m for m in entries if is_anchor(m)
                    or source.get((name, m["style"], m["weight"], m["size"]), {}).get("source") != "generated"]
-        package, _ = encode(man, {name: shipped})
+        if pkg_man:   # GR17 packages: the entries model.bin holds (no topology, morph records, deltas)
+            package, _ = encode(pkg_man, {name: pkg_man["icons"].get(name, [])})
+        else:
+            package, _ = encode(man, {name: shipped})
         anchors, model = encode(man, {name: [m for m in entries if is_anchor(m)]})
         default_key = E3.master_key(a.default_style, anchor_w, 24, anchor_w)
         row = {"icon": name, "variants": len(entries),
