@@ -50,7 +50,9 @@
     weightScale: { type: 'number', default: 1, min: 0, max: 4,
       doc: 'Per-glyph or per-variant multiplier on the per-side delta (a fitted override).' },
     frameLock: { type: 'number', default: 1, min: 0, max: 1,
-      doc: 'GR6: 1 = a point on the frame (frameMin or frameMax) does not move outward, so a heavier weight grows inward like the drawn masters; 0 = off.' },
+      doc: 'GR6: 1 = the ink never crosses the frame. A point on the frame does not move outward, every moved point (control points too) stays inside the frame less frameInset, and an arc that would bulge out keeps a smaller radius. 0 = off.' },
+    frameInset: { type: 'number', default: 0, min: 0, max: 4,
+      doc: 'Margin inside the frame that moved points may not cross, SVG units (the live area edge).' },
     frameMin: { type: 'number', default: 0, min: -24, max: 24, doc: 'Frame edge (left and top), SVG units.' },
     frameMax: { type: 'number', default: 24, min: 0, max: 48, doc: 'Frame edge (right and bottom), SVG units.' },
     precision: { type: 'number', default: 3, min: 0, max: 6,
@@ -409,15 +411,40 @@
   }
 
   function apply(prepared, delta) {
-    var dec = prepared.params.precision;
-    var mv = function (pt, m) { return m ? [pt[0] + m[0] * delta, pt[1] + m[1] * delta] : pt; };
+    var P = prepared.params, dec = P.precision;
+    var lo = P.frameMin + P.frameInset, hi = P.frameMax - P.frameInset;
+    // GR6 by construction: a moved point stays inside [lo, hi] (or where it
+    // was, if the drawing itself is outside). Lines and Bezier curves lie
+    // inside the hull of their points, so the ink stays inside the frame.
+    // A control point of a segment whose endpoints are inside is held
+    // inside strictly (a drawn control point may sit just outside while its
+    // curve stays inside; moving the ends would push that curve out).
+    var inside = function (q) { return q[0] >= lo && q[0] <= hi && q[1] >= lo && q[1] <= hi; };
+    var mv = function (pt, m, strict) {
+      if (!m) return pt;
+      var x = pt[0] + m[0] * delta, y = pt[1] + m[1] * delta;
+      if (P.frameLock) {
+        var a = strict ? lo : Math.min(pt[0], lo), b = strict ? hi : Math.max(pt[0], hi);
+        var c = strict ? lo : Math.min(pt[1], lo), d = strict ? hi : Math.max(pt[1], hi);
+        x = Math.min(Math.max(x, a), b);
+        y = Math.min(Math.max(y, c), d);
+      }
+      return [x, y];
+    };
     return prepared.paths.map(function (p) {
       var out = [], cx = 0, cy = 0, sx = 0, sy = 0;
       var put = function (letter, nums) {
         out.push(letter + nums.map(function (v) { return fmt(v, dec); }).join(' '));
       };
+      // the next segment's implied control point is the reflection of this
+      // one's last control point about the shared end: keep it inside too
+      var reflectInside = function (c2, e, next) {
+        if (!P.frameLock || !next || (next.letter.toUpperCase() !== 'S' && next.letter.toUpperCase() !== 'T') || !inside(e)) return c2;
+        return [Math.min(Math.max(c2[0], 2 * e[0] - hi), 2 * e[0] - lo), Math.min(Math.max(c2[1], 2 * e[1] - hi), 2 * e[1] - lo)];
+      };
       p.contours.forEach(function (c) {
-        c.segs.forEach(function (s) {
+        c.segs.forEach(function (s, si) {
+          var next = c.segs[si + 1];
           var U = s.letter.toUpperCase(), rel = s.letter !== U, ox = rel ? cx : 0, oy = rel ? cy : 0;
           var e = mv(s.end, s.mv && s.mv.end);
           if (U === 'Z') { out.push(s.letter); cx = sx; cy = sy; return; }
@@ -426,17 +453,30 @@
           else if (U === 'H') { put(s.letter, [e[0] - ox]); e = [e[0], cy]; }
           else if (U === 'V') { put(s.letter, [e[1] - oy]); e = [cx, e[1]]; }
           else if (U === 'C') {
-            var c1 = mv(s.c1, s.mv.c1), c2 = mv(s.c2, s.mv.c2);
+            var ends = inside(s.p0) && inside(s.end);
+            var c1 = mv(s.c1, s.mv.c1, ends), c2 = reflectInside(mv(s.c2, s.mv.c2, ends), e, next);
             put(s.letter, [c1[0] - ox, c1[1] - oy, c2[0] - ox, c2[1] - oy, e[0] - ox, e[1] - oy]);
           } else if (U === 'S') {
-            var d2 = mv(s.c2, s.mv.c2);
+            var d2 = reflectInside(mv(s.c2, s.mv.c2, inside(s.p0) && inside(s.end)), e, next);
             put(s.letter, [d2[0] - ox, d2[1] - oy, e[0] - ox, e[1] - oy]);
           } else if (U === 'Q') {
-            var q = mv(s.c1, s.mv.c1);
+            var q = reflectInside(mv(s.c1, s.mv.c1, inside(s.p0) && inside(s.end)), e, next);
             put(s.letter, [q[0] - ox, q[1] - oy, e[0] - ox, e[1] - oy]);
           } else if (U === 'T') put(s.letter, [e[0] - ox, e[1] - oy]);
           else if (U === 'A') {
-            var dr = (s.mv.r || 0) * delta;
+            var dr = (s.mv.r || 0) * delta, start = [cx, cy];
+            // an arc can bulge past its endpoints: shrink the radius change until it stays inside
+            for (var k = 0; P.frameLock && dr > 0 && k < 8 && !arcInside(start, s.arc, dr, e, lo, hi); k++) dr /= 2;
+            if (P.frameLock && !arcInside(start, s.arc, dr, e, lo, hi)) {
+              // still out with the drawn radius: flatten the arc (a larger radius bulges less)
+              dr = 0;
+              for (var j = 1; !s.arc.large && j <= 6 && !arcInside(start, s.arc, dr, e, lo, hi); j++) dr = Math.max(s.arc.rx, s.arc.ry) * (Math.pow(2, j) - 1);
+              // a large arc whose ends moved apart grows with its chord: move its end back toward the drawing
+              for (var t = 0.5, e0 = e; !arcInside(start, s.arc, dr, e, lo, hi) && t >= 0; t -= 0.125) {
+                dr = 0;
+                e = [s.end[0] + (e0[0] - s.end[0]) * t, s.end[1] + (e0[1] - s.end[1]) * t];
+              }
+            }
             put(s.letter, [Math.max(0.01, s.arc.rx + dr), Math.max(0.01, s.arc.ry + dr), s.arc.rot,
                            s.arc.large, s.arc.sweep, e[0] - ox, e[1] - oy]);
           }
@@ -447,6 +487,17 @@
       if (p.role) r.role = p.role;
       return r;
     });
+  }
+
+  function arcInside(p0, arc, dr, end, lo, hi) {
+    var seg = { kind: 'A', p0: p0, end: end, arc: { rx: Math.max(0.01, arc.rx + dr), ry: Math.max(0.01, arc.ry + dr),
+                rot: arc.rot, large: arc.large, sweep: arc.sweep } };
+    for (var i = 0; i <= 16; i++) {
+      var q = pointAt(seg, i / 16);
+      if ((q[0] < lo && q[0] < Math.min(p0[0], end[0])) || (q[0] > hi && q[0] > Math.max(p0[0], end[0])) ||
+          (q[1] < lo && q[1] < Math.min(p0[1], end[1])) || (q[1] > hi && q[1] > Math.max(p0[1], end[1]))) return false;
+    }
+    return true;
   }
 
   function weight(paths, delta, params) {

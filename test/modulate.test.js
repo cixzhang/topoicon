@@ -129,3 +129,26 @@ test('materialize: drawn path, set-default morph, per-variant morph, delta, and 
   const f700 = TV.materialize(icon, { style: 'filled', weight: 700 });
   assert.deepEqual(f700.paths, M.weight(f.paths, M.deltaForWeight(700)));
 });
+
+test('GR6 by construction: heavier weights never push ink past the frame', () => {
+  // a disc 0.1u from the right edge and a curve whose drawn control point sits just outside the frame
+  const near = [{ rule: 'nonzero', d: 'M18 6.1c3.26 0 5.9 2.64 5.9 5.9s-2.64 5.9-5.9 5.9-5.9-2.64-5.9-5.9 2.64-5.9 5.9-5.9z' }];
+  const ctrl = [{ rule: 'nonzero', d: 'M2 4C-.1 8-.1 16 2 20H6V4z' }];
+  const arc = [{ rule: 'nonzero', d: 'M12 2a10 10 0 1 1 0 20a10 10 0 1 1 0-20z' }];
+  for (const paths of [near, ctrl, arc]) {
+    for (const d of [0.125, 0.25, 0.5]) {
+      for (const s of M.parse(M.weight(paths, d)[0].d)) {
+        if (s.kind === 'M' || s.kind === 'Z') continue;
+        for (let i = 0; i <= 32; i++) {
+          const q = M.pointAt(s, i / 32);
+          assert.ok(q[0] >= -0.11 && q[0] <= 24.0001 && q[1] >= -0.0001 && q[1] <= 24.0001, `${paths[0].d} at ${d}: ${q}`);
+        }
+      }
+    }
+  }
+  // the inset is a parameter: no point moves past it (a drawn point already beyond it stays put)
+  const inset = M.weight(near, 0.5, M.resolveParams({ frameInset: 1 }))[0].d;
+  for (const s of M.parse(inset)) if (s.kind !== 'Z' && s.kind !== 'M') for (let i = 0; i <= 32; i++) assert.ok(M.pointAt(s, i / 32)[0] <= 23.9001, inset);
+  const wide = M.weight([{ rule: 'nonzero', d: 'M12 6.1c3.26 0 5.9 2.64 5.9 5.9s-2.64 5.9-5.9 5.9-5.9-2.64-5.9-5.9 2.64-5.9 5.9-5.9z' }], 2, M.resolveParams({ frameInset: 4 }))[0].d;
+  for (const s of M.parse(wide)) if (s.kind !== 'Z') assert.ok(s.end[0] <= 20.0001 && s.end[0] >= 3.9999, wide);
+});
