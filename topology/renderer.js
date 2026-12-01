@@ -1427,63 +1427,57 @@
   // without redundant separators. The browser reconstructs the same
   // 0.01u points; its float accumulation along a loop can move an
   // anti-aliased edge pixel by a few levels, never the geometry.
-  function hundredths(n) {
-    var r = Math.round(n * 100);
-    return r === 0 ? 0 : r;
-  }
+  // Scratch buffers for one loop's points in hundredths (grown on demand).
+  var emitX = new Float64Array(512), emitY = new Float64Array(512);
+  // What the previous number in the current run was: -1 none (a run
+  // starts at M and again at l), 0 a number without '.', 1 one with '.'.
+  var lastDot = -1;
 
-  function num(h, prev) {
-    // h: integer hundredths. Returns the shortest decimal text and
-    // whether it needs a separator after prev (a sign or a leading
-    // dot after a fraction acts as one).
+  function numText(h) {
+    // h: integer hundredths. The shortest decimal text, with a separator
+    // before it only when needed: a '-' sign separates, and so does a
+    // leading '.' after a number that already has a fraction.
     var neg = h < 0;
-    var a = Math.abs(h);
+    var a = neg ? -h : h;
     var whole = Math.floor(a / 100);
-    var frac = a % 100;
+    var frac = a - whole * 100;
     var t = whole ? String(whole) : '';
-    if (frac) t += '.' + (frac < 10 ? '0' + frac : String(frac)).replace(/0$/, '');
-    if (!t) t = '0';
+    if (frac) t += frac < 10 ? '.0' + frac : (frac % 10 ? '.' + frac : '.' + frac / 10);
+    else if (!whole) t = '0';
+    var prev = lastDot;
+    lastDot = frac ? 1 : 0;
     if (neg) return '-' + t;
-    if (prev === null) return t;
-    var startsDot = t.charAt(0) === '.';
-    if (startsDot && prev.indexOf('.') >= 0) return t;
+    if (prev < 0) return t;
+    if (prev === 1 && t.charCodeAt(0) === 46) return t;   // 46: '.'
     return ' ' + t;
   }
 
-  function pair(x, y, state) {
-    var sx = num(x, state.last);
-    var sy = num(y, sx);
-    state.last = sy;
-    return sx + sy;
-  }
-
   function loopsToD(loops) {
-    var parts = [];
+    var d = '';
     for (var i = 0; i < loops.length; i++) {
       var pts = loops[i];
       if (!pts || pts.length < 3) continue;
       if (loopArea(pts) < DEG_AREA) continue; // degenerate: skip silently
-      var q = [];
+      if (pts.length > emitX.length) {
+        emitX = new Float64Array(pts.length * 2); emitY = new Float64Array(pts.length * 2);
+      }
+      var k = 0;
       for (var j = 0; j < pts.length; j++) {
-        var p = [hundredths(pts[j][0]), hundredths(pts[j][1])];
-        var prev = q[q.length - 1];
-        if (prev && prev[0] === p[0] && prev[1] === p[1]) continue;
-        q.push(p);
+        var x = Math.round(pts[j][0] * 100), y = Math.round(pts[j][1] * 100);
+        if (k && emitX[k - 1] === x && emitY[k - 1] === y) continue;
+        emitX[k] = x; emitY[k] = y; k++;
       }
-      if (q.length > 1 && q[0][0] === q[q.length - 1][0]
-          && q[0][1] === q[q.length - 1][1]) q.pop();
-      var kept = q;
-      if (kept.length < 3) continue;
-      var state = {last: null};
-      var d = 'M' + pair(kept[0][0], kept[0][1], state);
-      state.last = null;
-      d += 'l';
-      for (var m = 1; m < kept.length; m++) {
-        d += pair(kept[m][0] - kept[m - 1][0], kept[m][1] - kept[m - 1][1], state);
+      if (k > 1 && emitX[0] === emitX[k - 1] && emitY[0] === emitY[k - 1]) k--;
+      if (k < 3) continue;
+      lastDot = -1;
+      d += 'M' + numText(emitX[0]) + numText(emitY[0]) + 'l';
+      lastDot = -1;
+      for (var m = 1; m < k; m++) {
+        d += numText(emitX[m] - emitX[m - 1]) + numText(emitY[m] - emitY[m - 1]);
       }
-      parts.push(d + 'z');
+      d += 'z';
     }
-    return parts.join('');
+    return d;
   }
 
   function escAttr(s) {
@@ -2159,6 +2153,7 @@
     sharpFeatures: sharpFeatures,
     // Internals exposed for QA / validation (not part of the public API):
     _offsetLoop: offsetLoop,
+    _loopsToD: loopsToD,
     _offsetMaster: offsetMaster,
     _isDot: isDot,
     _roundMaster: roundMaster,
