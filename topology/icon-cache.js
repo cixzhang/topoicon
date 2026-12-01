@@ -9,6 +9,15 @@
  *   cache.render({icon, variant, weight, size, roundness, colors})
  *   cache.setTheme('theme-v2');                // tokens changed: drop all entries
  *   cache.stats()                              // {size, hits, misses, evictions}
+ *   cache.warm(requests, {budgetMs: 4})        // build ahead, in idle slices
+ *     -> {done: Promise<number built>, cancel()}
+ *
+ * warm() is for a theme switch: build every request the page will show
+ * at the new theme in slices of at most budgetMs each (one build is never
+ * split, so a slice can run over by one build), yielding to the browser
+ * between slices (requestIdleCallback, else setTimeout). The page keeps
+ * the old icons until done resolves, then renders from the cache in one
+ * cheap pass. Requests already cached are skipped.
  *
  * Bounded: least-recently-used entries are evicted above `max` entries
  * (default 512; one entry is one SVG string, typically 1-3 KB).
@@ -30,6 +39,20 @@
     var id = ids.get(icon);
     if (!id) { id = nextId++; ids.set(icon, id); }
     return id;
+  }
+
+  // Main-thread time warm() spends before it yields (ms). A slice also
+  // finishes the build it started, and one build can take ~10 ms on a slow
+  // phone, so 4 ms keeps every slice inside one 60 fps frame (16.7 ms).
+  var WARM_BUDGET_MS = 4;
+
+  function defaultSchedule(fn) {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(function () { fn(); }, { timeout: 100 });
+    else setTimeout(fn, 0);
+  }
+
+  function defaultNow() {
+    return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
   }
 
   function round(x, step) { return Math.round((x || 0) / step) * step; }
@@ -73,8 +96,38 @@
       return out;
     }
 
+    function warm(requests, warmOptions) {
+      var wo = warmOptions || {};
+      var budgetMs = wo.budgetMs === undefined ? WARM_BUDGET_MS : wo.budgetMs;
+      var schedule = wo.schedule || defaultSchedule;
+      var now = wo.now || defaultNow;
+      var queue = [], seen = {};
+      for (var i = 0; i < requests.length; i++) {
+        var key = keyOf(requests[i]);
+        if (map.has(key) || seen[key]) continue;
+        seen[key] = true;
+        queue.push(requests[i]);
+      }
+      var cancelled = false, built = 0, at = 0;
+      var done = new Promise(function (resolve) {
+        function slice() {
+          if (cancelled) { resolve(built); return; }
+          var start = now();
+          while (at < queue.length) {
+            render(queue[at++]);
+            built++;
+            if (now() - start >= budgetMs) break;
+          }
+          if (at < queue.length) schedule(slice); else resolve(built);
+        }
+        if (queue.length) schedule(slice); else resolve(0);
+      });
+      return { done: done, cancel: function () { cancelled = true; } };
+    }
+
     return {
       render: render,
+      warm: warm,
       setTheme: function (version) {
         if (version !== theme) { map.clear(); theme = version; }
       },
