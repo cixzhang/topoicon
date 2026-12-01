@@ -31,7 +31,8 @@
   var GRID = 24;
   var DEFAULT_STROKE = 2;
   var MODIFIERS = ['slash', 'badge', 'plus', 'minus', 'check', 'x', 'level'];
-  var SMALL_DETAIL_STROKES = 2; // a loop narrower than 2 strokes is detail
+  var SMALL_DETAIL_STROKES = 2; // a loop at most 2 strokes wide is detail (a dot)
+  var DETAIL_EPS = 1e-6;          // float noise in the width (u)
   var COVER_FRACTION = 0.5;     // a loop half inside a knockout is covered
   var DEFAULT_MARGIN = 1;      // u; marks keep the base icon's own padding
   // A disc badge leaves the bottom-right only when its knockout there would
@@ -295,7 +296,7 @@
       if (!hits) return;
       var b = bbox(loop);
       var small = Math.min(b[2] - b[0], b[3] - b[1])
-        < SMALL_DETAIL_STROKES * stroke;
+        <= SMALL_DETAIL_STROKES * stroke + DETAIL_EPS;
       if (modifier === 'slash' && small) {
         flags.push({ code: 'slash-crosses-small-detail', loop: i });
       } else if (g.kind !== 'strokes' || modifier !== 'slash') {

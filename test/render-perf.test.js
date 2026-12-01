@@ -121,14 +121,15 @@ test('resampling with a precomputed length table gives bit-identical points', ()
 });
 
 test('decoded loops are unchanged by decoder speedups (every 5th Lucide icon)', () => {
-  // Golden hash of the decoder output, recorded with the decoder before the
-  // resampling speedup. A deliberate change to decoded geometry updates it.
+  // Golden hash of the decoder output for the shipped Lucide model. A
+  // decoder speedup must keep it; a model rebuild or a deliberate change to
+  // decoded geometry updates it (last: Lucide rebuilt with round circles).
   const crypto = require('node:crypto');
   const m = V3.decodeModel(V3.parse(bytes), {lazy: true});
   const names = Object.keys(m.icons).filter((_, i) => i % 5 === 0);
   const h = crypto.createHash('sha256');
   for (const n of names) h.update(n + JSON.stringify(m.icons[n]));
-  assert.equal(h.digest('hex'), '7f936efebeb9b3dc179600fc4e35da4a7226ab6475ae684a856b74cfb42a5a64');
+  assert.equal(h.digest('hex'), '36fd0bf53feb8127c7af0d5ce56e3e086613bcdc2a7d9f79cb9afaeb3c338d03');
 });
 
 test('the first-crossing sweep finds the same pair as scanning every pair in order', () => {
