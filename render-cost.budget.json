@@ -1,40 +1,77 @@
 {
- "comment": "Which transforms may run at render time and how much one render may cost on a mid-range phone (4x CPU throttle in Chrome). 'runtime' = every static icon render (budget per icon); 'animation' = one frame of one animating icon; 'build' = pre-generated into files, no runtime budget. A runtime or animation transform above its budget fails `node scripts/render-cost.js`. page_first_render_ms_throttled: a page of 100 pre-built icon instances (25 distinct) must render within one 60 fps frame at 4x on first render; pages that generate at render time are reported (no_cache_ms, cache_first_render_ms), not budgeted, because weight and size are build-time stages.",
+ "comment": "Which transforms may run at render time and how much they may cost on a mid-range phone (4x CPU throttle in Chrome). Stages: 'runtime' = every static icon render (budget per icon); 'animation' = one frame of one animating icon; 'lazy' = built on demand once per distinct glyph per theme through the shared cache (TopoIconCache), never per render: one build must fit in half a 60 fps frame, so a warm() slice (4 ms + the build it finishes) stays inside one frame; 'build' = pre-generated into files, no runtime budget; 'reference' = measured for comparison, not a shipped transform. A runtime, animation or lazy transform above its budget fails `node scripts/render-cost.js`. page_first_render_ms_throttled: a page of 100 pre-built icon instances (25 distinct) must render within one 60 fps frame at 4x on first render. page_on_demand_throttled: on that page, a theme switch that rebuilds every distinct glyph (weight and size both change) through cache.warm() must never block the main thread for longer than one frame, and its total main-thread work must stay under the limit.",
  "budgets_p95_ms_throttled": {
   "runtime": 0.1,
-  "animation": 0.5
+  "animation": 0.5,
+  "lazy": 8
  },
  "transforms": {
   "exact": {
    "stage": "runtime"
   },
+  "cache_hit": {
+   "stage": "runtime",
+   "why": "a repeat instance of a glyph already built on this page"
+  },
   "plain": {
-   "stage": "build",
-   "why": "topology to path string costs 0.26 ms p95 at 4x; ship pre-rendered paths"
+   "stage": "lazy",
+   "why": "topology to path string, once per glyph; the default theme ships pre-built (exact) paths"
   },
   "color": {
-   "stage": "build",
+   "stage": "lazy",
    "why": "same as plain; colour itself is free via currentColor and CSS"
   },
+  "emit": {
+   "stage": "lazy",
+   "why": "path data from points, part of every build"
+  },
   "weight": {
-   "stage": "build",
-   "why": "6 ms p95 at 4x"
+   "stage": "lazy",
+   "why": "offset once per glyph per theme"
   },
   "size16": {
+   "stage": "lazy",
+   "why": "size compensation offset + deaths + live area + containment, once per glyph per theme"
+  },
+  "filled_weight": {
+   "stage": "lazy"
+  },
+  "roundness": {
+   "stage": "lazy"
+  },
+  "badge": {
+   "stage": "lazy",
+   "why": "includes the base render"
+  },
+  "slash": {
    "stage": "build",
-   "why": "7 ms p95 at 4x"
+   "why": "knockout placement and sliver search: about 12 ms p95 at 4x"
+  },
+  "plus_disc": {
+   "stage": "build",
+   "why": "disc corner search on the raster: about 8 ms p95 at 4x"
+  },
+  "pixel_grid": {
+   "stage": "build",
+   "why": "coverage sampling and connectivity: about 63 ms p95 at 4x"
   },
   "morph_frame": {
    "stage": "animation"
   },
   "morph_prepare": {
    "stage": "build",
-   "why": "precompute pair plans; 106 ms p95 at 4x"
+   "why": "precompute pair plans; about 110 ms p95 at 4x"
   },
-  "cache_hit": {
-   "stage": "runtime",
-   "why": "a repeat instance of a glyph already built on this page"
+  "point_apply": {
+   "stage": "reference",
+   "why": "per-point arithmetic on precomputed normals plus emit: the floor for a weight modulation"
   }
  },
- "page_first_render_ms_throttled": 16
+ "page_first_render_ms_throttled": 16,
+ "page_on_demand_throttled": {
+  "instances": 100,
+  "distinct": 25,
+  "theme_switch_longest_task_ms": 16.7,
+  "theme_switch_total_ms": 250
+ }
 }

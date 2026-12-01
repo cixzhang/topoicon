@@ -282,6 +282,22 @@ async function main() {
   if (pageBudget !== undefined && first > pageBudget) {
     broken.push(`page: first render of ${pageSlow.instances} pre-built icons ${first.toFixed(1)} ms at ${throttle}x > ${pageBudget} ms`);
   }
+  // On-demand page: a theme switch built ahead with cache.warm() must never
+  // block for more than one frame, and must finish within its total.
+  const od = budget.page_on_demand_throttled;
+  const odPage = od && (pageSlow.on_demand || []).find((p) => p.instances === od.instances && p.distinct === od.distinct);
+  if (od && odPage) {
+    const sw = odPage.theme_switch_sliced;
+    if (!sw) broken.push('page: theme switch cannot be built ahead (TopoIconCache has no warm())');
+    else {
+      if (sw.max_glyph_ms > od.theme_switch_longest_task_ms) {
+        broken.push(`page: theme switch longest task ${sw.max_glyph_ms.toFixed(1)} ms at ${throttle}x > ${od.theme_switch_longest_task_ms} ms`);
+      }
+      if (sw.total_ms > od.theme_switch_total_ms) {
+        broken.push(`page: theme switch total ${sw.total_ms.toFixed(1)} ms at ${throttle}x > ${od.theme_switch_total_ms} ms`);
+      }
+    }
+  }
   report.broken = broken;
   fs.writeFileSync(out, JSON.stringify(report, null, 1));
   console.log(JSON.stringify(report, null, 1));
