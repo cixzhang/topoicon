@@ -204,6 +204,13 @@ def _scale_svg(svg, k):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size:g} {size:g}">' + "".join(out) + "</svg>"
 
 
+def paths_of(svg):
+    """SVG text -> [{rule, d}] (what the runtime would build, as path data)."""
+    import re
+    return [{"rule": "evenodd" if "evenodd" in m.group(0) else "nonzero", "d": m.group(1)}
+            for m in re.finditer(r'<path\b[^>]*\sd="([^"]+)"[^>]*>', svg)]
+
+
 def morph_of(m, params):
     """The variant's morph: weight at 24px, GR9 size below it."""
     return ["size", dict(params, px=m["size"])] if m["size"] != 24 else ["weight", params]
@@ -225,8 +232,9 @@ def fill_anchors(man, keep, records, is_anchor, a, params, pool, base_style="out
     built from the base anchor by filling holes. The set's default rule is
     tried first (ships no strategy); else every subset of the holes (ships
     its mask); a strategy that passes the gate replaces the drawn anchor.
-    Returns {anchor key: [fill morph]} for the anchors that still ship a
-    path (the best strategy, which the delta tier then predicts from)."""
+    Returns ({anchor key: [fill morph]} for the anchors that still ship a
+    path (the best strategy, which the delta tier then predicts from),
+    {(icon, style): paths the runtime builds} for the anchors the morph builds)."""
     jobs, meta = [], {}
     for n, L in man["icons"].items():
         by = {m["style"]: m for m in L if is_anchor(m)}
@@ -239,11 +247,11 @@ def fill_anchors(man, keep, records, is_anchor, a, params, pool, base_style="out
             jobs.append({"key": k, "paths": E3.source_paths(by[base_style]["file"])})
             meta[k] = (n, m)
     if not jobs:
-        return {}
+        return {}, {}
     r = subprocess.run(["node", os.path.join(ROOT, "scripts", "fill-candidates.js")],
                        input=json.dumps({"params": params, "jobs": jobs}), capture_output=True, text=True, check=True, cwd=ROOT)
     res = json.loads(r.stdout)
-    out = {}
+    out, runtime = {}, {}
     for k, (n, m) in meta.items():
         c = res.get(k) or {}
         if "cands" not in c:
@@ -259,41 +267,50 @@ def fill_anchors(man, keep, records, is_anchor, a, params, pool, base_style="out
             morph = ["fill", {}] if x["mask"] == c["defaultMask"] else ["fill", {"mask": x["mask"]}]
             rec.update(stored="fill", score=round(s, 4), fill="set default" if not morph[1] else {"mask": x["mask"]})
             keep[n] = [{"style": m["style"], "weight": m["weight"], "size": m["size"], "morphs": [morph]} if e is m else e for e in keep[n]]
+            runtime[(n, m["style"])] = paths_of(x["svg"])
         else:
             rec.update(fill_best=round(best[0], 4))
             out[k] = [["fill", {"mask": best[1]["mask"]}]]
-    return out
+    return out, runtime
 
 
-def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="outline", anchor_morphs=None):
+def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="outline", anchor_morphs=None,
+               phase="cells", sources=None):
     """GR1 tier 2 (GR17): a variant that misses the gate ships as a point
     delta on its morph output when that is < 80% of the drawn path's bytes;
     a style anchor other than the base style (filled) ships as a delta on
     the base anchor under the same rule. A glyph keeps its deltas only when
     together they shrink its gzip slice. The runtime decodes it exactly
-    (tolerance 0), or within the tolerance, which then must pass the gate."""
+    (tolerance 0), or within the tolerance, which then must pass the gate.
+    phase "anchors" decides the style anchors first and returns the paths the
+    runtime builds for them; phase "cells" codes each cell against its
+    style's runtime anchor (sources), so the decoder predicts from exactly
+    what it has."""
     jobs, where = [], {}
     anchors = {n: {m["style"]: m for m in L if is_anchor(m)} for n, L in man["icons"].items()}
-    for n, m, rec, morphs in pending:
-        src = anchors[n].get(m["style"])
-        if not src:
-            continue
-        k = "|".join(str(x) for x in (n, m["style"], m["weight"], m["size"]))
-        jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": E3.source_paths(src["file"]),
-                     "morphs": morphs, "tolerance": a.delta_tolerance})
-        where[k] = (n, m, rec, morphs)
-    for n, by in anchors.items():
-        if base_style in by:
-            for style, m in by.items():
-                if style == base_style or not any(e is m for e in keep[n]):
-                    continue   # the base anchor, or an anchor the fill morph already generates
-                k = "|".join(str(x) for x in (n, style, m["weight"], m["size"]))
-                am = (anchor_morphs or {}).get(k, [])
-                jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": E3.source_paths(by[base_style]["file"]),
-                             "morphs": am, "tolerance": a.delta_tolerance})
-                where[k] = (n, m, next(r for r in records if r["icon"] == n and r["style"] == style and r["source"] == "anchor"), am)
+    src_of = lambda n, style: (sources or {}).get((n, style)) or E3.source_paths(anchors[n][style]["file"])
+    if phase == "cells":
+        for n, m, rec, morphs in pending:
+            if m["style"] not in anchors[n]:
+                continue
+            k = "|".join(str(x) for x in (n, m["style"], m["weight"], m["size"]))
+            jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": src_of(n, m["style"]),
+                         "morphs": morphs, "tolerance": a.delta_tolerance})
+            where[k] = (n, m, rec, morphs)
+    else:
+        for n, by in anchors.items():
+            if base_style in by:
+                for style, m in by.items():
+                    if style == base_style or not any(e is m for e in keep[n]):
+                        continue   # the base anchor, or an anchor the fill morph already generates
+                    k = "|".join(str(x) for x in (n, style, m["weight"], m["size"]))
+                    am = (anchor_morphs or {}).get(k, [])
+                    jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": E3.source_paths(by[base_style]["file"]),
+                                 "morphs": am, "tolerance": a.delta_tolerance})
+                    where[k] = (n, m, next(r for r in records if r["icon"] == n and r["style"] == style and r["source"] == "anchor"), am)
+    runtime = {}
     if not jobs:
-        return
+        return runtime
     r = subprocess.run(["node", os.path.join(ROOT, "scripts", "encode-deltas.js")],
                        input=json.dumps({"params": params, "jobs": jobs}), capture_output=True, text=True, check=True, cwd=ROOT)
     res = json.loads(r.stdout)
@@ -324,8 +341,59 @@ def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="ou
         for m, entry, rec, morphs, d in items:
             if rec["source"] == "anchor":
                 rec.update(stored="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
+                runtime[(n, m["style"])] = paths_of(d["svg"])
             else:
                 rec.update(source="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
+    return runtime
+
+
+def verify(pkg_bin, man, keep, records, is_anchor, a, tol_u):
+    """Build every stored variant from model.bin the way the runtime does
+    (scripts/materialize.js) and check it against its drawing: a morph or a
+    near-exact delta must pass the gate; a delta must also keep every number
+    within the tolerance. A cell that fails ships its drawing (reason
+    "verify"); an anchor that fails is a packager bug. Returns the failures."""
+    import delta_path
+    files = {(n, m["style"], m["weight"], m["size"]): m for n, L in man["icons"].items() for m in L}
+    todo = [r for r in records if r["source"] in ("generated", "delta") or r.get("stored") in ("fill", "delta")]
+    if not todo:
+        return []
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump([{k: r[k] for k in ("icon", "style", "weight", "size")} for r in todo], f)
+        rp = f.name
+    built = json.loads(subprocess.run(["node", os.path.join(ROOT, "scripts", "materialize.js"), pkg_bin, rp],
+                                      capture_output=True, text=True, check=True, cwd=ROOT).stdout)
+    os.unlink(rp)
+    bad = []
+    for r in todo:
+        m = files[(r["icon"], r["style"], r["weight"], r["size"])]
+        b = built.get("|".join(str(r[k]) for k in ("icon", "style", "weight", "size"))) or {}
+        master_svg = open(m["file"]).read()
+        ok = "svg" in b
+        if ok and (r["source"] == "delta" or r.get("stored") == "delta"):
+            got, src = paths_of(b["svg"]), E3.source_paths(m["file"])
+            ok = len(got) == len(src)
+            for g, p in zip(got, src):
+                if not ok or tol_u is None:
+                    break
+                kg, sg, lg = delta_path.normalize(g["d"])
+                kp, sp, lp = delta_path.normalize(p["d"])
+                ok = lg == lp and all(abs(x - y) <= tol_u * 1000 + 1e-6 for sa, sb in zip(sg, sp) for x, y in zip(sa, sb))
+            ok = ok and (tol_u == 0 or glyph_score.iou(b["svg"], master_svg) >= a.threshold)
+        elif ok:
+            ok = (glyph_score.iou(b["svg"], master_svg) >= a.threshold and glyph_score.structure_matches(compare(master_svg, b["svg"]))
+                  and contained(b["svg"], master_svg))
+        if ok:
+            continue
+        bad.append(r)
+        if r["source"] == "anchor":
+            raise SystemExit(f"packager bug: anchor {r['icon']} {r['style']} does not rebuild from model.bin")
+        n = r["icon"]
+        keep[n] = [m if (e.get("style"), e.get("weight"), e.get("size")) == (m["style"], m["weight"], m["size"]) else e for e in keep[n]]
+        for k in ("params", "delta_bytes", "full_bytes", "delta_max_error_u"):
+            r.pop(k, None)
+        r.update(source="drawn", reason="verify")
+    return bad
 
 
 def main():
@@ -356,6 +424,19 @@ def main():
     modulate = a.generator == "modulate"
     params = man.get("params") or {}       # set-level morph parameters (GR17)
     rendered, fitted = {}, {}
+    records, keep, pending = [], {}, []
+    for n, L in man["icons"].items():
+        keep[n] = [m for m in L if is_anchor(m)]
+        for m in keep[n]:
+            records.append({"icon": n, "style": m["style"], "weight": m["weight"], "size": m["size"], "source": "anchor", "score": 1.0})
+    # style anchors first (fill morph, then point deltas): every other cell of a
+    # style is fitted and coded against the anchor the runtime builds
+    runtime, anchor_morphs = {}, {}
+    if modulate and a.fill == "on":
+        with Pool(max(1, a.workers)) as pool:
+            anchor_morphs, runtime = fill_anchors(man, keep, records, is_anchor, a, params, pool)
+    if modulate and a.deltas == "on":
+        runtime.update(add_deltas(man, keep, records, [], is_anchor, a, params, anchor_morphs=anchor_morphs, phase="anchors"))
     if modulate:
         stroke = params.get("strokePer100", 0.25) * params.get("weightScale", 1)
         cells = []
@@ -369,7 +450,8 @@ def main():
                 nominal = round((m["weight"] - anchor_w) / 100 * stroke / 2 * k + (24 - m["size"]) / 8 * boost8, 3)
                 if m["size"] != 24:
                     _SIZE[vkey(n, m)] = m["size"]
-                cells.append((vkey(n, m), E3.source_paths(anchors[m["style"]]["file"]), open(m["file"]).read(), nominal))
+                src = runtime.get((n, m["style"])) or E3.source_paths(anchors[m["style"]]["file"])
+                cells.append((vkey(n, m), src, open(m["file"]).read(), nominal))
         def passes(svg, master_svg):
             return glyph_score.structure_matches(compare(master_svg, svg)) and contained(svg, master_svg)
         with Pool(max(1, a.workers)) as pool:
@@ -392,14 +474,10 @@ def main():
             if q["size"] != 24 and rendered.get(k):
                 rendered[k] = _scale_svg(rendered[k], q["size"] / 24.0)
         os.unlink(rp)
-    records, keep, pending = [], {}, []
     for n, L in man["icons"].items():
-        keep[n] = []
         for m in L:
             rec = {"icon": n, "style": m["style"], "weight": m["weight"], "size": m["size"]}
             if is_anchor(m):
-                rec.update(source="anchor", score=1.0); keep[n].append(m)
-                records.append(rec)
                 continue
             master_svg = open(m["file"]).read()
             k = vkey(n, m)
@@ -456,17 +534,18 @@ def main():
                 if modulate and best_d is not None:
                     pending.append((n, m, rec, [morph_of(m, dict(placement, delta=best_d))]))
             records.append(rec)
-    anchor_morphs = {}
-    if modulate and a.fill == "on":
-        with Pool(max(1, a.workers)) as pool:
-            anchor_morphs = fill_anchors(man, keep, records, is_anchor, a, params, pool)
     if modulate and a.deltas == "on":
-        add_deltas(man, keep, records, pending, is_anchor, a, params, anchor_morphs=anchor_morphs)
+        add_deltas(man, keep, records, pending, is_anchor, a, params, phase="cells", sources=runtime)
     package = dict(man, icons=keep)
     if modulate:
         package["topology"] = "none"
     pkg_bin = os.path.join(a.out, "model.bin")
     encode(package, pkg_bin)
+    if modulate:
+        tol_u = None if a.delta_tolerance else 0.0   # a lossy delta (tolerance in steps) is checked by the gate only
+        if verify(pkg_bin, man, keep, records, is_anchor, a, tol_u):
+            package = dict(package, icons=keep)
+            encode(package, pkg_bin)
     # what model.bin holds, per glyph (for per-glyph bytes: encode one glyph's entries alone)
     json.dump(package, open(os.path.join(a.out, "package-manifest.json"), "w"), indent=1)
     full_bin = os.path.join(a.out, "all-masters.bin")
@@ -483,6 +562,7 @@ def main():
                "anchors_as_fill_set_default": sum(1 for r in records if r.get("fill") == "set default"),
                "delta_tolerance": a.delta_tolerance,
                "dropped_by_structure_only": sum(1 for r in records if r.get("reason") == "structure"),
+               "dropped_by_verify": sum(1 for r in records if r.get("reason") == "verify"),
                "anchors": sum(1 for r in records if r["source"] == "anchor"),
                "gz_all_masters_exact": gz(full_bin), "gz_all_masters_exact_no_topology": gz(bare_bin),
                "gz_package": gz(pkg_bin)}
