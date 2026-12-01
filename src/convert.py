@@ -11,6 +11,7 @@ Routes each shape by classification:
 Internal representation: pathops.Path (filled outlines, SVG 24x24 coords,
 y-down). Callers convert to font outlines from there.
 """
+import contextlib
 import re
 import xml.etree.ElementTree as ET
 
@@ -117,9 +118,43 @@ def _root_attrs(svg_text):
     return dict(root.attrib)
 
 
+# skia's stroker emits quadratic pieces at a fixed precision in user units,
+# so a small stroked circle (r 2-4u on the 24u grid) came out as 4 quads,
+# 3.1% out of round (0.13u at r 4: the Lucide camera lens). Stroking at
+# STROKE_PRECISION_SCALE times the size and scaling the result back keeps
+# it within 0.2%. Measured on Lucide's 711 circles: 529 more than 1% out of
+# round at 1x, 194 at 4x, 19 at 8x, 11 at 16x; segments +16% at 8x, +21%
+# at 16x. 1 = skia's own precision.
+STROKE_PRECISION_SCALE = 8
+
+
+@contextlib.contextmanager
+def _precise_strokes(scale=STROKE_PRECISION_SCALE):
+    """picosvg strokes through svg_pathops.stroke; run it at `scale` x size."""
+    import picosvg.svg_pathops as SP
+    original = SP.stroke
+    if scale == 1:
+        yield
+        return
+
+    def stroke(svg_cmds, svg_linecap, svg_linejoin, stroke_width, stroke_miterlimit, tolerance,
+               dash_array=(), dash_offset=0.0):
+        up = SP.skia_path(svg_cmds, fill_rule="nonzero").transform(scale, 0, 0, scale, 0, 0)
+        big = original(SP.svg_commands(up), svg_linecap, svg_linejoin, stroke_width * scale, stroke_miterlimit,
+                       tolerance * scale, [d * scale for d in dash_array], dash_offset * scale)
+        down = SP.skia_path(list(big), fill_rule="nonzero").transform(1 / scale, 0, 0, 1 / scale, 0, 0)
+        return SP.svg_commands(down)
+    SP.stroke = stroke
+    try:
+        yield
+    finally:
+        SP.stroke = original
+
+
 def _picosvg_paths(svg_text):
     """Run picosvg normalization; return list of (d, fill, opacity)."""
-    pico = SVG.fromstring(svg_text).topicosvg()
+    with _precise_strokes():
+        pico = SVG.fromstring(svg_text).topicosvg()
     out = []
     for shape in pico.shapes():
         out.append((shape.d, str(shape.fill), float(shape.opacity)))

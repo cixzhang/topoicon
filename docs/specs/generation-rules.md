@@ -80,6 +80,8 @@ the rules report cite these ids. A rule is implemented when its tests in
 - **Flags:** a clip or mask that is not a no-op; a source that converts to
   nothing.
 
+- **Round strokes:** stroke expansion runs at `STROKE_PRECISION_SCALE` (8) times the size and scales back, so stroked circles stay round (Lucide camera lens 3.1% → 0.2% out of round; Lucide circles more than 1% out of round 529 → 19 of 711). The shipped Lucide model files are not rebuilt here; a rebuild adds about 16% segments to stroke-authored sets.
+
 ### GR3 — Construction roles
 
 - **Intent / impact:** the rules know what may grow and what must stay,
