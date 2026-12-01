@@ -50,7 +50,9 @@
     weightScale: { type: 'number', default: 1, min: 0, max: 4,
       doc: 'Per-glyph or per-variant multiplier on the per-side delta (a fitted override).' },
     frameLock: { type: 'number', default: 1, min: 0, max: 1,
-      doc: 'GR6: 1 = the ink never crosses the frame. A point on the frame does not move outward, every moved point (control points too) stays inside the frame less frameInset, and an arc that would bulge out keeps a smaller radius. 0 = off.' },
+      doc: 'GR6: 1 = the ink never crosses the frame. For a heavier weight a point on the frame does not move outward (lighter weights move it inward, as the drawings do), every moved point (control points too) stays inside the frame less frameInset, and an arc that would bulge out keeps a smaller radius. 0 = off.' },
+    roundTolerance: { type: 'number', default: 0.02, min: 0, max: 0.2,
+      doc: 'A contour is a round part when its radius varies by at most this share (a disc, a ring, a badge). A round part that would cross the frame moves inward as a whole, with the parts inside it, instead of being flattened at the frame.' },
     frameInset: { type: 'number', default: 0, min: 0, max: 4,
       doc: 'Margin inside the frame that moved points may not cross, SVG units (the live area edge).' },
     frameMin: { type: 'number', default: 0, min: -24, max: 24, doc: 'Frame edge (left and top), SVG units.' },
@@ -306,6 +308,7 @@
     });
     var prepared = { params: P, paths: parsed };
     plan(prepared);
+    findRoundParts(prepared);
     return prepared;
   }
 
@@ -378,6 +381,7 @@
         if (P.frameLock) {
           segs.forEach(function (s) {
             if (!s.mv) return;
+            s.mvFree = { end: s.mv.end, c1: s.mv.c1, c2: s.mv.c2, r: s.mv.r };   // for round parts that move as a whole
             ['end', 'c1', 'c2'].forEach(function (k) {
               if (s.mv[k] && s[k]) s.mv[k] = lockToFrame(s[k], s.mv[k], P);
             });
@@ -399,6 +403,51 @@
       if (Math.abs(pt[a] - P.frameMin) < FRAME_EPS && out[a] < 0) out[a] = 0;
       if (Math.abs(pt[a] - P.frameMax) < FRAME_EPS && out[a] > 0) out[a] = 0;
     }
+    return out;
+  }
+
+  // Round parts (discs, rings, badges): centre and radius of each round
+  // contour, and the contours inside it, which move with it.
+  function findRoundParts(prepared) {
+    var tol = prepared.params.roundTolerance, all = [];
+    prepared.paths.forEach(function (p) { p.contours.forEach(function (c) { all.push(c); }); });
+    all.forEach(function (c) {
+      var pts = flattenContour(c.segs);
+      if (pts.length < 8) return;
+      var xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
+      var cx = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2, cy = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
+      var rs = pts.map(function (q) { return Math.hypot(q[0] - cx, q[1] - cy); });
+      var r = rs.reduce(function (a, b) { return a + b; }, 0) / rs.length;
+      if (r < 0.5 || rs.some(function (x) { return Math.abs(x - r) > tol * r; })) return;
+      // does it grow (its points move away from the centre) for a heavier weight?
+      var s0 = c.segs[0], m0 = s0.mv && s0.mv.end;
+      var grow = m0 ? ((s0.end[0] - cx) * m0[0] + (s0.end[1] - cy) * m0[1] > 0 ? 1 : -1) : 0;
+      c.round = { cx: cx, cy: cy, r: r, rate: grow * Math.hypot(m0 ? m0[0] : 0, m0 ? m0[1] : 0) };
+    });
+    all.forEach(function (c) {
+      if (!c.round) return;
+      c.round.members = all.filter(function (o) {
+        if (o === c || (o.round && o.round.r >= c.round.r)) return false;
+        return flattenContour(o.segs).every(function (q) { return Math.hypot(q[0] - c.round.cx, q[1] - c.round.cy) < c.round.r; });
+      });
+    });
+    // a contour inside several round parts follows the largest one
+    all.forEach(function (c) {
+      if (c.round && !all.some(function (o) { return o !== c && o.round && o.round.members.indexOf(c) >= 0; })) {
+        c.round.leader = true;
+        c.round.members.forEach(function (o) { o.follows = c; });
+      }
+    });
+  }
+
+  // The shift that keeps a round part (radius r + rate x delta) inside the frame.
+  function roundShift(c, delta, lo, hi) {
+    var R = c.round, r = R.r + R.rate * delta, out = [0, 0];
+    [R.cx, R.cy].forEach(function (ctr, a) {
+      var over = Math.max(0, ctr + r - hi), under = Math.max(0, lo - (ctr - r));
+      if (over && !under) out[a] = -over;
+      else if (under && !over) out[a] = under;
+    });
     return out;
   }
 
@@ -439,12 +488,19 @@
       // the next segment's implied control point is the reflection of this
       // one's last control point about the shared end: keep it inside too
       var reflectInside = function (c2, e, next) {
-        if (!P.frameLock || !next || (next.letter.toUpperCase() !== 'S' && next.letter.toUpperCase() !== 'T') || !inside(e)) return c2;
+        if (!P.frameLock || !next || (next.letter.toUpperCase() !== 'S' && next.letter.toUpperCase() !== 'T') || !inside(e)) return c2;   // (shifted round parts: the shift keeps them inside)
         return [Math.min(Math.max(c2[0], 2 * e[0] - hi), 2 * e[0] - lo), Math.min(Math.max(c2[1], 2 * e[1] - hi), 2 * e[1] - lo)];
       };
       p.contours.forEach(function (c) {
-        c.segs.forEach(function (s, si) {
-          var next = c.segs[si + 1];
+        // a round part (and what sits inside it) moves inward as a whole
+        var lead = c.round && c.round.leader ? c : c.follows;
+        var shift = P.frameLock && lead && delta > 0 ? roundShift(lead, delta, lo, hi) : null;
+        if (shift && !shift[0] && !shift[1]) shift = null;
+        var mvc = shift ? function (pt, m) { return m ? [pt[0] + m[0] * delta + shift[0], pt[1] + m[1] * delta + shift[1]] : [pt[0] + shift[0], pt[1] + shift[1]]; } : mv;
+        c.segs.forEach(function (s0, si) {
+          // the frame lock holds frame points for heavier weights only: lighter drawings pull away from the frame
+          var s = (shift || delta < 0) && s0.mvFree ? Object.assign({}, s0, { mv: s0.mvFree }) : s0;
+          var next = c.segs[si + 1], mv = mvc, frameLockHere = P.frameLock && !shift;
           var U = s.letter.toUpperCase(), rel = s.letter !== U, ox = rel ? cx : 0, oy = rel ? cy : 0;
           var e = mv(s.end, s.mv && s.mv.end);
           if (U === 'Z') { out.push(s.letter); cx = sx; cy = sy; return; }
@@ -454,20 +510,20 @@
           else if (U === 'V') { put(s.letter, [e[1] - oy]); e = [cx, e[1]]; }
           else if (U === 'C') {
             var ends = inside(s.p0) && inside(s.end);
-            var c1 = mv(s.c1, s.mv.c1, ends), c2 = reflectInside(mv(s.c2, s.mv.c2, ends), e, next);
+            var c1 = mv(s.c1, s.mv.c1, ends), c2 = reflectInside(mv(s.c2, s.mv.c2, ends), e, shift ? null : next);
             put(s.letter, [c1[0] - ox, c1[1] - oy, c2[0] - ox, c2[1] - oy, e[0] - ox, e[1] - oy]);
           } else if (U === 'S') {
-            var d2 = reflectInside(mv(s.c2, s.mv.c2, inside(s.p0) && inside(s.end)), e, next);
+            var d2 = reflectInside(mv(s.c2, s.mv.c2, inside(s.p0) && inside(s.end)), e, shift ? null : next);
             put(s.letter, [d2[0] - ox, d2[1] - oy, e[0] - ox, e[1] - oy]);
           } else if (U === 'Q') {
-            var q = reflectInside(mv(s.c1, s.mv.c1, inside(s.p0) && inside(s.end)), e, next);
+            var q = reflectInside(mv(s.c1, s.mv.c1, inside(s.p0) && inside(s.end)), e, shift ? null : next);
             put(s.letter, [q[0] - ox, q[1] - oy, e[0] - ox, e[1] - oy]);
           } else if (U === 'T') put(s.letter, [e[0] - ox, e[1] - oy]);
           else if (U === 'A') {
             var dr = (s.mv.r || 0) * delta, start = [cx, cy];
             // an arc can bulge past its endpoints: shrink the radius change until it stays inside
-            for (var k = 0; P.frameLock && dr > 0 && k < 8 && !arcInside(start, s.arc, dr, e, lo, hi); k++) dr /= 2;
-            if (P.frameLock && !arcInside(start, s.arc, dr, e, lo, hi)) {
+            for (var k = 0; frameLockHere && dr > 0 && k < 8 && !arcInside(start, s.arc, dr, e, lo, hi); k++) dr /= 2;
+            if (frameLockHere && !arcInside(start, s.arc, dr, e, lo, hi)) {
               // still out with the drawn radius: flatten the arc (a larger radius bulges less)
               dr = 0;
               for (var j = 1; !s.arc.large && j <= 6 && !arcInside(start, s.arc, dr, e, lo, hi); j++) dr = Math.max(s.arc.rx, s.arc.ry) * (Math.pow(2, j) - 1);
