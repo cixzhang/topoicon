@@ -199,7 +199,9 @@ function onDemandPage(spec) {
   const parse = [];
   for (const [k, run] of Object.entries(scenarios)) {
     const runs = [];
-    for (let r = 0; r < 3; r++) { const p = fresh(); parse.push(p.parseMs); runs.push(run(p)); }
+    // Each run starts from a collected heap, so garbage left by earlier
+    // runs (every run re-parses the whole model) is not billed to this one.
+    for (let r = 0; r < 3; r++) { const p = fresh(); parse.push(p.parseMs); if (window.gc) window.gc(); runs.push(run(p)); }
     // Medians of the 3 runs, each on its own: one garbage-collection pause
     // in one run moves neither the total nor the longest task.
     const maxGlyph = runs.map((r) => r.max_glyph_ms).sort((a, b) => a - b)[1];
@@ -244,7 +246,7 @@ async function main() {
   // CHROME_ARGS: extra flags, e.g. '--single-process --no-zygote' where the
   // browser cannot start its helper processes (a sandboxed agent shell).
   const extra = (process.env.CHROME_ARGS || '').split(/\s+/).filter(Boolean);
-  const proc = spawn(chrome, [...extra, '--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
+  const proc = spawn(chrome, [...extra, '--headless=new', '--no-sandbox', '--disable-gpu', '--js-flags=--expose-gc', `--remote-debugging-port=${port}`,
     '--user-data-dir=' + path.join(ROOT, 'dist', 'chrome-profile'), 'about:blank'], {stdio: 'ignore'});
   let ws;
   for (let i = 0; i < 150 && !ws; i++) {                  // up to 30 s: CI runners start Chrome slowly
