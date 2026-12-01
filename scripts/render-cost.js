@@ -141,7 +141,8 @@ function pageRun() {
 //                idle slices; max_glyph_ms is the longest slice
 // total_ms is main-thread time for the whole page; max_glyph_ms is the
 // slowest single build (the longest task if builds are split across
-// frames); per_distinct_ms = total_ms / distinct.
+// frames); per_distinct_ms = total_ms / distinct. total_ms and
+// max_glyph_ms are each the median over the 3 runs.
 const PAGES = [{instances: 100, distinct: 25}, {instances: 300, distinct: 60}];
 const THEMES = {base: {weight: 0, size: 24}, weight: {weight: 0.25, size: 24}, size: {weight: 0, size: 16},
                 theme2: {weight: 0.5, size: 20}};
@@ -198,10 +199,15 @@ function onDemandPage(spec) {
   const parse = [];
   for (const [k, run] of Object.entries(scenarios)) {
     const runs = [];
-    for (let r = 0; r < 3; r++) { const p = fresh(); parse.push(p.parseMs); runs.push(run(p)); }
+    // Each run starts from a collected heap, so garbage left by earlier
+    // runs (every run re-parses the whole model) is not billed to this one.
+    for (let r = 0; r < 3; r++) { const p = fresh(); parse.push(p.parseMs); if (window.gc) window.gc(); runs.push(run(p)); }
+    // Medians of the 3 runs, each on its own: one garbage-collection pause
+    // in one run moves neither the total nor the longest task.
+    const maxGlyph = runs.map((r) => r.max_glyph_ms).sort((a, b) => a - b)[1];
     runs.sort((a, b) => a.total_ms - b.total_ms);
     const m = runs[1];
-    out[k] = {total_ms: +m.total_ms.toFixed(2), max_glyph_ms: +m.max_glyph_ms.toFixed(2),
+    out[k] = {total_ms: +m.total_ms.toFixed(2), max_glyph_ms: +maxGlyph.toFixed(2),
               per_distinct_ms: +(m.total_ms / spec.distinct).toFixed(3)};
     if (m.decode_ms !== undefined) out[k].decode_ms = +m.decode_ms.toFixed(2);
   }
@@ -240,7 +246,7 @@ async function main() {
   // CHROME_ARGS: extra flags, e.g. '--single-process --no-zygote' where the
   // browser cannot start its helper processes (a sandboxed agent shell).
   const extra = (process.env.CHROME_ARGS || '').split(/\s+/).filter(Boolean);
-  const proc = spawn(chrome, [...extra, '--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
+  const proc = spawn(chrome, [...extra, '--headless=new', '--no-sandbox', '--disable-gpu', '--js-flags=--expose-gc', `--remote-debugging-port=${port}`,
     '--user-data-dir=' + path.join(ROOT, 'dist', 'chrome-profile'), 'about:blank'], {stdio: 'ignore'});
   let ws;
   for (let i = 0; i < 150 && !ws; i++) {                  // up to 30 s: CI runners start Chrome slowly
@@ -281,6 +287,22 @@ async function main() {
   const first = pageSlow.prebuilt_first_render_ms;
   if (pageBudget !== undefined && first > pageBudget) {
     broken.push(`page: first render of ${pageSlow.instances} pre-built icons ${first.toFixed(1)} ms at ${throttle}x > ${pageBudget} ms`);
+  }
+  // On-demand page: a theme switch built ahead with cache.warm() must never
+  // block for more than one frame, and must finish within its total.
+  const od = budget.page_on_demand_throttled;
+  const odPage = od && (pageSlow.on_demand || []).find((p) => p.instances === od.instances && p.distinct === od.distinct);
+  if (od && odPage) {
+    const sw = odPage.theme_switch_sliced;
+    if (!sw) broken.push('page: theme switch cannot be built ahead (TopoIconCache has no warm())');
+    else {
+      if (sw.max_glyph_ms > od.theme_switch_longest_task_ms) {
+        broken.push(`page: theme switch longest task ${sw.max_glyph_ms.toFixed(1)} ms at ${throttle}x > ${od.theme_switch_longest_task_ms} ms`);
+      }
+      if (sw.total_ms > od.theme_switch_total_ms) {
+        broken.push(`page: theme switch total ${sw.total_ms.toFixed(1)} ms at ${throttle}x > ${od.theme_switch_total_ms} ms`);
+      }
+    }
   }
   report.broken = broken;
   fs.writeFileSync(out, JSON.stringify(report, null, 1));

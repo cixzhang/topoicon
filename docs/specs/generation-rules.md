@@ -622,24 +622,53 @@ Cindy: "in the new format, icon set wise things like weight are functions that t
 
 ## Where each transform runs
 
-A transform runs at render time only if it is cheap on a mid-range phone
-and must react to theme tokens without shipping every combination.
-Everything else is generated when authoring and ships as files.
-`render-cost.budget.json` assigns each transform a stage, and
-`node scripts/render-cost.js` measures it in Chrome at 4× CPU throttle.
-A transform marked `runtime` must stay at or below 0.1 ms p95 per icon,
-and one marked `animation` at or below 0.5 ms p95 per frame; the script
-fails when either is broken.
+A transform runs in the browser only if its measured cost fits its stage
+on a mid-range phone; everything else is generated when authoring and
+ships as files. `render-cost.budget.json` assigns each transform a stage,
+and `node scripts/render-cost.js` measures it in Chrome at 4× CPU
+throttle and fails when a budget is broken.
 
-| Transform | p95 per icon, desktop | p95 at 4× throttle | Stage |
-|---|---|---|---|
-| Emit an exact or pre-built path (GR1) | 0.01 ms | 0.01 ms | runtime |
-| Colour (`currentColor`, CSS) | free | free | runtime |
-| Render from topology (no change) | 0.06 ms | 0.26 ms | build |
-| Weight (GR4/GR5) | 1.46 ms | 6.06 ms | build |
-| Small size (GR9) | 1.74 ms | 7.25 ms | build |
-| One morph frame (GR11) | 0.06 ms | 0.27 ms | animation |
-| Prepare a morph pair | 25.7 ms | 104 ms | build |
+| Stage | When it runs | Budget (p95 at 4×) |
+|---|---|---|
+| `runtime` | every render of every icon | 0.1 ms per icon |
+| `animation` | every frame of an animating icon | 0.5 ms per frame |
+| `lazy` | once per distinct glyph per theme, built on demand through the shared cache (`TopoIconCache`); repeats are cache hits | 8 ms per build (half a frame) |
+| `build` | when authoring; ships as files | none |
+
+**Page budget.** A typical page has 100 icon instances and 25 distinct
+glyphs. On that page, at 4×:
+
+- first render of pre-built paths: within one frame (16 ms);
+- a theme switch that changes weight and size, rebuilding every distinct
+  glyph through `cache.warm()` (4 ms idle slices; the page keeps the old
+  icons until the new ones are ready): no main-thread task longer than
+  one frame (16.7 ms), and at most 250 ms of main-thread work in total.
+
+A per-icon budget alone cannot answer whether a page stutters: a lazy
+build is paid once per distinct glyph, never per instance, and warm()
+spreads the builds over idle time. So `lazy` transforms carry both a
+per-build budget and the page budget.
+
+| Transform | Stage | Why |
+|---|---|---|
+| Emit an exact or pre-built path (GR1), cache hit | runtime | a lookup or a copy |
+| Colour (`currentColor`, CSS) | runtime | free |
+| Render from topology, emit | lazy | once per glyph |
+| Weight (GR4/GR5), small size (GR9), roundness (GR10), filled weight (GR5), badge (GR12) | lazy | a few ms per build; page budget holds |
+| One morph frame (GR11) | animation | per-frame |
+| Slash, disc badge (GR12), pixel grid (GR16), morph pair preparation | build | searches (knockout and sliver, corner, coverage) cost 8–110 ms per build |
+
+`render-cost.js` reports the measured numbers for every transform and
+for on-demand pages (100/25 and 300/60: first render, weight switch, size
+switch, theme switch, sliced theme switch). First render of a page at a
+non-default theme is reported, not budgeted: the default theme ships
+pre-built paths, and a page shows them until the theme's icons are warm.
+
+**Direction.** Weight and size reach the `lazy` budget today through
+faster offsetting, decoding and emitting. The floor is per-point
+arithmetic on build-time data plus emit (`point_apply`, measured as a
+reference): a weight modulation along precomputed normals would make a
+theme switch on the typical page a few ms in total.
 
 ## Roles vocabulary (source files)
 
