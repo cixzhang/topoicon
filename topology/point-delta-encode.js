@@ -160,11 +160,16 @@
   }
 
   // One master path against one predicted path (d text, or '' for none).
-  function encodePath(w, mp, pd, toleranceU, err) {
+  // Whole steps of the drawing's own grid that fit inside the tolerance.
+  function stepsFor(mp, toleranceU) {
+    var ex = exactTokens(mp.d);
+    return ex ? Math.floor((toleranceU || 0) * 1000 / Math.pow(10, 3 - ex.decimals) + 1e-9) : 0;
+  }
+  // steps: residuals are coded in units of (2 * steps + 1) grid steps
+  function encodePath(w, mp, pd, toleranceU, err, steps) {
     var ex = exactTokens(mp.d);
     if (!ex) return null;
-    // whole steps of the drawing's own grid that fit inside the tolerance
-    var tol = Math.floor((toleranceU || 0) * 1000 / Math.pow(10, 3 - ex.decimals) + 1e-9);
+    var tol = steps === undefined ? stepsFor(mp, toleranceU) : steps;
     var step = 2 * tol + 1;
     var segs = segmentsOf(ex.tokens);
     if (!segs) return null;
@@ -215,10 +220,11 @@
     }
     if (tol) {
       // near-exact means the OUTLINE stays within the tolerance, not only each
-      // number: an arc close to a half circle moves its centre far when its
-      // radius or ends move a little. Such a path is coded exactly instead.
+      // number: an arc moves its centre further than its radius or ends move
+      // (far further close to a half circle). Such a path is coded again with
+      // smaller steps, down to exact.
       var geo = geoError(segs);
-      if (geo > (toleranceU || 0) * 1000 + 1e-6) return 'exact';
+      if (geo > (toleranceU || 0) * 1000 + 1e-6) return 'outline';
       if (err) err.max = Math.max(err.max, geo);
     }
     return true;
@@ -241,9 +247,13 @@
       var best = null, bestIdx = 0, bestErr = 0;
       for (var c = -1; c < cands.length; c++) {
         var t = new Writer(), err = { max: 0 };
-        var ok = encodePath(t, masterPaths[p], c < 0 ? '' : cands[c].d, tolU, err);
-        if (ok === 'exact') { t = new Writer(); err = { max: 0 }; ok = encodePath(t, masterPaths[p], c < 0 ? '' : cands[c].d, 0, err); }
-        if (!ok) return null;
+        var pdText = c < 0 ? '' : cands[c].d, steps = stepsFor(masterPaths[p], tolU);
+        var ok = encodePath(t, masterPaths[p], pdText, tolU, err, steps);
+        while (ok === 'outline' && steps > 0) {
+          steps--; t = new Writer(); err = { max: 0 };
+          ok = encodePath(t, masterPaths[p], pdText, tolU, err, steps);
+        }
+        if (!ok || ok === 'outline') return null;
         if (!best || t.b.length < best.length) { best = t.b; bestIdx = c + 1; bestErr = err.max; }
       }
       var copy = bestIdx > 0 && sameValues(masterPaths[p], cands[bestIdx - 1]);

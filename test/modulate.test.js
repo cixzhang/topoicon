@@ -209,3 +209,12 @@ test('near-exact deltas keep the OUTLINE within the tolerance: an arc near a hal
   assert.ok(r.maxErrorU <= 0.02 + 1e-9, String(r.maxErrorU));
   assert.equal(PD.decode(r.bytes, pred, [])[0].d, 'M4 12a8.01 8.01 0 0 0 16 0z');
 });
+
+test('near-exact deltas use the largest step that keeps the outline in tolerance (quarter-circle corners keep a smaller one)', () => {
+  // a rounded square: four quarter-circle corners on 2-decimal coordinates
+  const master = [{ rule: 'nonzero', d: 'M6.03 3.01h11.96a3.03 3.03 0 0 1 3.01 3.02v11.94a3.03 3.03 0 0 1-3.01 3.02H6.03a3.03 3.03 0 0 1-3.02-3.02V6.03a3.03 3.03 0 0 1 3.02-3.02z' }];
+  const pred = [{ rule: 'nonzero', d: 'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z' }];
+  const near = PD.encodeReport(master, pred, [], 0.02), exact = PD.encodeReport(master, pred, [], 0);
+  assert.ok(near.maxErrorU <= 0.02 + 1e-9, String(near.maxErrorU));
+  assert.ok(near.bytes.length < exact.bytes.length, `${near.bytes.length} < ${exact.bytes.length}`);
+});
