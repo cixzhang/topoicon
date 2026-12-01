@@ -198,6 +198,7 @@ The outer silhouette moves by `silhouette` × delta, and `silhouette` = 1: the d
 - **Flags:** a feature under 1px at the target size; a structure change; a
   drawn size master that differs from the generated one by more than a
   threshold.
+- **Small-size topology gate** (Cindy 11/30: "we should reject icons that don't match topology"): below 24px every part of the drawing is kept, also a part narrower than `minFeaturePx` (default 1px) at the target size; the result reports it in `keptParts` and a warning, so a missing feature never ships silently. Parameters of the size transform: `smallSizeTopology` (`keep`, default; `drop` = the old deletion) and `minFeaturePx`. Measured before this gate: Lucide lost parts in 475 of 2410 icons at 12px (19 at 16px, 14 at 20px; e.g. alert-circle's dot); the production set lost parts in 13 of 50 glyphs at 12px (lensBlueLight all 8 interior dots), 2 at 16px, 1 at 20px. After: none.
 
 ### GR10 — Roundness
 

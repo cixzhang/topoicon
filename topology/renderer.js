@@ -1301,17 +1301,35 @@
   // A feature is dead when its death size_px exceeds the requested size.
   // ------------------------------------------------------------------
 
-  function applyOpsz(master, size, warnings) {
+  // GR9 small-size topology gate: smallSizeTopology 'keep' (default) keeps
+  // parts under minFeaturePx (px at the target size); 'drop' deletes them.
+  function sizeParams(opts) {
+    var keep = !opts || opts.smallSizeTopology === undefined || opts.smallSizeTopology === 'keep';
+    if (!keep && opts.smallSizeTopology !== 'drop') throw new TypeError('smallSizeTopology must be keep or drop');
+    var m = opts && opts.minFeaturePx !== undefined ? opts.minFeaturePx : 1;
+    if (typeof m !== 'number' || !isFinite(m)) throw new TypeError('minFeaturePx must be a finite number');
+    return { keep: keep, minFeaturePx: Math.max(0, m) };
+  }
+
+  function applyOpsz(master, size, warnings, params) {
     var critical = master.critical;
+    var P = params || sizeParams();
     if (!critical || !critical.deaths || !critical.deaths.length) {
-      return { master: master, dead: [] };
+      return { master: master, dead: [], kept: [] };
+    }
+    if (P.keep) {
+      var kept = critical.deaths.filter(function (d) {
+        return size < GRID && d.size_px * P.minFeaturePx > size;
+      });
+      if (kept.length) warnings.push('small-size: kept ' + kept.length + ' part(s) under ' + P.minFeaturePx + 'px');
+      return { master: master, dead: [], kept: kept };
     }
     var deadHoles = {};   // surface index -> Set of hole indices
     var deadSurfaces = {}; // surface index -> true
     var dead = [];
     var skipped = [];
     critical.deaths.forEach(function (d) {
-      if (!(d.size_px > size)) return;
+      if (!(d.size_px * P.minFeaturePx > size)) return;
       // Detail preservation: a feature drawn in the 24px master survives at
       // 24px and above, whatever the death estimate says.
       if (size >= GRID) return;
@@ -1568,6 +1586,8 @@
    * @param {number} [opts.size=24] - render size in px. Drives the opsz
    *   death schedule and the size-compensation delta (added when
    *   size < 24); also the SVG width/height attributes.
+   * @param {string} [opts.smallSizeTopology='keep'] - or 'drop' (GR9).
+   * @param {number} [opts.minFeaturePx=1] - readable floor, px.
    * @param {number[]} [opts.transform] - affine matrix [a,b,c,d,e,f]
    *   (SVG convention), applied after weight/size. Degenerate matrices
    *   (|det| < 1e-6) throw RangeError.
@@ -1603,8 +1623,8 @@
    *
    * @returns {Object} {svg, warnings, variant, requestedVariant, size,
    *   weight, delta, deltaRequested, deltaCapped, capReason,
-   *   deadFeatures, surfaces, holes, roundness, roundMode, roundFlag,
-   *   roundChanged, roundHeld}
+   *   deadFeatures, keptParts, surfaces, holes, roundness, roundMode,
+   *   roundFlag, roundChanged, roundHeld}
    *   svg is the full <svg> string (viewBox 0 0 24 24, width/height =
    *   size). warnings lists every fallback, clamp and unapplied death.
    */
@@ -2032,11 +2052,12 @@
 
     // (c) Size transform (opsz): omit dead holes / island surfaces.
     // Gap and notch deaths are reported, not applied (see applyOpsz).
-    var deadFeatures = [];
+    var deadFeatures = [], keptParts = [];
     if (critical) {
-      var opsz = applyOpsz(master, size, warnings);
+      var opsz = applyOpsz(master, size, warnings, sizeParams(opts));
       master = opsz.master;
       deadFeatures = opsz.dead;
+      keptParts = opsz.kept || [];
       washSurvivors = opsz.survivingHoles;
     }
     if (washLoops.length && washSurvivors) {
@@ -2131,7 +2152,7 @@
       deltaRequested: deltaRequested,
       deltaCapped: deltaCapped,
       capReason: capReason,
-      deadFeatures: deadFeatures,
+      deadFeatures: deadFeatures, keptParts: keptParts,
       surfaces: master.surfaces.length,
       holes: holes,
       roundness: roundness,
