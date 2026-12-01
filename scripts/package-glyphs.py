@@ -280,13 +280,15 @@ def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="ou
     delta on its morph output when that is < 80% of the drawn path's bytes;
     a style anchor other than the base style (filled) ships as a delta on
     the base anchor under the same rule. A glyph keeps its deltas only when
-    together they shrink its gzip slice. The runtime decodes it exactly
-    (tolerance 0), or within the tolerance, which then must pass the gate.
+    together they shrink its gzip slice. The runtime decodes it near-exactly:
+    every number within the tolerance (0.02u by default; 0 = exact); a delta
+    that leaves any error must pass the gate like a generated variant.
     phase "anchors" decides the style anchors first and returns the paths the
     runtime builds for them; phase "cells" codes each cell against its
     style's runtime anchor (sources), so the decoder predicts from exactly
     what it has."""
     jobs, where = [], {}
+    tol = a.delta_tolerance if a.delta_tolerance is not None else params.get("deltaTolerance")
     anchors = {n: {m["style"]: m for m in L if is_anchor(m)} for n, L in man["icons"].items()}
     src_of = lambda n, style: (sources or {}).get((n, style)) or E3.source_paths(anchors[n][style]["file"])
     if phase == "cells":
@@ -295,7 +297,7 @@ def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="ou
                 continue
             k = "|".join(str(x) for x in (n, m["style"], m["weight"], m["size"]))
             jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": src_of(n, m["style"]),
-                         "morphs": morphs, "tolerance": a.delta_tolerance})
+                         "morphs": morphs, "tolerance": tol})
             where[k] = (n, m, rec, morphs)
     else:
         for n, by in anchors.items():
@@ -306,7 +308,7 @@ def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="ou
                     k = "|".join(str(x) for x in (n, style, m["weight"], m["size"]))
                     am = (anchor_morphs or {}).get(k, [])
                     jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": E3.source_paths(by[base_style]["file"]),
-                                 "morphs": am, "tolerance": a.delta_tolerance})
+                                 "morphs": am, "tolerance": tol})
                     where[k] = (n, m, next(r for r in records if r["icon"] == n and r["style"] == style and r["source"] == "anchor"), am)
     runtime = {}
     if not jobs:
@@ -314,15 +316,16 @@ def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="ou
     r = subprocess.run(["node", os.path.join(ROOT, "scripts", "encode-deltas.js")],
                        input=json.dumps({"params": params, "jobs": jobs}), capture_output=True, text=True, check=True, cwd=ROOT)
     res = json.loads(r.stdout)
+    a.effective_tolerance = next((v["toleranceU"] for v in res.values() if "toleranceU" in v), a.effective_tolerance)
     accepted = {}
     for k, (n, m, rec, morphs) in where.items():
         d = res.get(k) or {}
         if "hex" not in d or d["bytes"] >= 0.8 * d["fullBytes"]:
             continue
-        if a.delta_tolerance:
+        if d.get("maxErrorU"):   # near-exact: the decoded variant must pass the gate like a generated one
             master_svg = open(m["file"]).read()
             if glyph_score.iou(d["svg"], master_svg) < a.threshold or \
-                    not glyph_score.structure_matches(glyph_score.compare_features(master_svg, d["svg"])):
+                    not glyph_score.structure_matches(compare(master_svg, d["svg"])) or not contained(d["svg"], master_svg):
                 continue
         entry = {"style": m["style"], "weight": m["weight"], "size": m["size"], "delta": d["hex"]}
         if morphs:
@@ -339,11 +342,12 @@ def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="ou
             continue
         keep[n] = trial
         for m, entry, rec, morphs, d in items:
+            info = dict(delta_bytes=d["bytes"], full_bytes=d["fullBytes"], delta_max_error_u=round(d.get("maxErrorU", 0), 4))
             if rec["source"] == "anchor":
-                rec.update(stored="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
+                rec.update(stored="delta", **info)
                 runtime[(n, m["style"])] = paths_of(d["svg"])
             else:
-                rec.update(source="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
+                rec.update(source="delta", **info)
     return runtime
 
 
@@ -374,12 +378,12 @@ def verify(pkg_bin, man, keep, records, is_anchor, a, tol_u):
             got, src = paths_of(b["svg"]), E3.source_paths(m["file"])
             ok = len(got) == len(src)
             for g, p in zip(got, src):
-                if not ok or tol_u is None:
+                if not ok:
                     break
                 kg, sg, lg = delta_path.normalize(g["d"])
                 kp, sp, lp = delta_path.normalize(p["d"])
                 ok = lg == lp and all(abs(x - y) <= tol_u * 1000 + 1e-6 for sa, sb in zip(sg, sp) for x, y in zip(sa, sb))
-            ok = ok and (tol_u == 0 or glyph_score.iou(b["svg"], master_svg) >= a.threshold)
+            ok = ok and (r.get("delta_max_error_u", 0) == 0 or glyph_score.iou(b["svg"], master_svg) >= a.threshold)
         elif ok:
             ok = (glyph_score.iou(b["svg"], master_svg) >= a.threshold and glyph_score.structure_matches(compare(master_svg, b["svg"]))
                   and contained(b["svg"], master_svg))
@@ -406,10 +410,12 @@ def main():
                     help="GR1 tier 2: store a variant that misses the gate as a point delta when it is < 80%% of the drawn path's bytes")
     ap.add_argument("--fill", choices=("on", "off"), default="on",
                     help="GR8: build the filled anchor from the outline anchor (fill morph, per-glyph strategy) when it passes the gate")
-    ap.add_argument("--delta-tolerance", type=int, default=0,
-                    help="largest residual left out, in steps of the master's last decimal (0 = exact)")
+    ap.add_argument("--delta-tolerance", type=float, default=None,
+                    help="largest error a stored point delta may leave, SVG units (default: the manifest's params.deltaTolerance, "
+                         "else point-delta-encode.js PARAMS.deltaTolerance, 0.02; 0 = exact)")
     ap.add_argument("--workers", type=int, default=int(os.environ.get("TOPO_WORKERS", min(4, os.cpu_count() or 1))))
     a = ap.parse_args()
+    a.effective_tolerance = a.delta_tolerance
     man = json.load(open(a.masters))
     base_dir = os.path.dirname(os.path.abspath(a.masters))
     for entries in man["icons"].values():
@@ -542,7 +548,7 @@ def main():
     pkg_bin = os.path.join(a.out, "model.bin")
     encode(package, pkg_bin)
     if modulate:
-        tol_u = None if a.delta_tolerance else 0.0   # a lossy delta (tolerance in steps) is checked by the gate only
+        tol_u = a.effective_tolerance if a.effective_tolerance is not None else 0.0
         if verify(pkg_bin, man, keep, records, is_anchor, a, tol_u):
             package = dict(package, icons=keep)
             encode(package, pkg_bin)
@@ -560,7 +566,8 @@ def main():
                "anchors_as_delta": sum(1 for r in records if r.get("stored") == "delta"),
                "anchors_as_fill": sum(1 for r in records if r.get("stored") == "fill"),
                "anchors_as_fill_set_default": sum(1 for r in records if r.get("fill") == "set default"),
-               "delta_tolerance": a.delta_tolerance,
+               "delta_tolerance_u": a.effective_tolerance,
+               "deltas_near_exact": sum(1 for r in records if r.get("delta_max_error_u")),
                "dropped_by_structure_only": sum(1 for r in records if r.get("reason") == "structure"),
                "dropped_by_verify": sum(1 for r in records if r.get("reason") == "verify"),
                "anchors": sum(1 for r in records if r["source"] == "anchor"),

@@ -4,16 +4,18 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "src")); sys.path.insert(0, os.path.join(ROOT, "topology"))
 import encode_v3 as E3  # noqa: E402
 import exact_path as X  # noqa: E402
+import delta_path  # noqa: E402
 import glyph_score  # noqa: E402
 
 FIX = os.path.join(ROOT, "test", "fixtures", "delta")
 
 
-def package(threshold, generator="modulate"):
+def package(threshold, generator="modulate", tolerance=None):
     out = tempfile.mkdtemp()
+    extra = ["--delta-tolerance", str(tolerance)] if tolerance is not None else []
     r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "package-glyphs.py"), "--masters",
                         os.path.join(FIX, "manifest.json"), "--out", out, "--threshold", str(threshold),
-                        "--generator", generator, "--workers", "2"],
+                        "--generator", generator, "--workers", "2"] + extra,
                        capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0, r.stderr[-2000:]
     return out, json.load(open(os.path.join(out, "manifest.json"))), json.load(open(os.path.join(out, "summary.json")))
@@ -51,8 +53,21 @@ class PackageTest(unittest.TestCase):
         self.assertEqual(summary["variants"], len(records))
         self.assertEqual(sorted((r["icon"], r["fill"]) for r in fills), [("flower-filled", "set default"), ("flower-moved", "set default"), ("ring-filled", "set default")],
                          "the outline ring with its hole filled is the filled ring; a filled anchor equal to the outline needs no fill")
-        # a delta decodes to the drawn master exactly (same commands and values)
+        # near-exact by default: every decoded number within the declared tolerance, and a lossy delta passes the gate
         self.assertTrue(deltas, "the fixture has delta variants")
+        self.assertEqual(summary["delta_tolerance_u"], 0.02)
+        self.check_deltas(out, deltas, files, 0.02)
+
+    def test_tolerance_zero_keeps_deltas_exact(self):
+        out, records, summary = package(glyph_score.GENERATE_THRESHOLD, tolerance=0)
+        man = json.load(open(os.path.join(FIX, "manifest.json")))
+        files = {(n, m["style"], m["weight"], m["size"]): os.path.join(ROOT, m["file"]) for n, L in man["icons"].items() for m in L}
+        deltas = [r for r in records if r["source"] == "delta" or r.get("stored") == "delta"]
+        self.assertTrue(deltas)
+        self.assertEqual(summary["deltas_near_exact"], 0)
+        self.check_deltas(out, deltas, files, 0)
+
+    def check_deltas(self, out, deltas, files, tolerance):
         req = os.path.join(out, "req-delta.json")
         json.dump([{k: r[k] for k in ("icon", "style", "weight", "size")} for r in deltas], open(req, "w"))
         built = json.loads(subprocess.run(["node", os.path.join(ROOT, "scripts", "materialize.js"),
@@ -62,7 +77,25 @@ class PackageTest(unittest.TestCase):
             b = built["|".join(str(r[k]) for k in ("icon", "style", "weight", "size"))]
             got = re.findall(r'\sd="([^"]+)"', b["svg"])
             src = E3.source_paths(files[(r["icon"], r["style"], r["weight"], r["size"])])
-            self.assertEqual([values(d) for d in got], [values(p["d"]) for p in src], r)
+            self.assertEqual(len(got), len(src), r)
+            worst = 0
+            for g, p in zip(got, src):
+                kg, sg, lg = delta_path.normalize(g)
+                kp, sp, lp = delta_path.normalize(p["d"])
+                self.assertEqual(lg, lp, "same commands")
+                for a, b2, letter in zip(sg, sp, lp):
+                    for i, (x, y) in enumerate(zip(a, b2)):
+                        if letter in "Aa" and i in (3, 4):
+                            self.assertEqual(x, y, "arc flags are exact")
+                        else:
+                            worst = max(worst, abs(x - y))
+            self.assertLessEqual(worst, tolerance * 1000 + 1e-6, r)
+            # the record gives the outline's largest move, which bounds every number's move
+            self.assertLessEqual(worst / 1000, r["delta_max_error_u"] + 1e-4, r)
+            self.assertLessEqual(r["delta_max_error_u"], tolerance + 1e-4, r)
+            if worst:
+                master = open(files[(r["icon"], r["style"], r["weight"], r["size"])]).read()
+                self.assertGreaterEqual(glyph_score.iou(b["svg"], master), glyph_score.GENERATE_THRESHOLD, r)
 
     def test_generated_variants_rebuild_from_the_model_and_pass_the_gate(self):
         """GR17: the runtime builds each generated variant from model.bin alone
