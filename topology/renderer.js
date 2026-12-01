@@ -601,38 +601,9 @@
   }
 
   function loopSelfIntersects(loop) {
-    // Same answer as testing every non-adjacent segment pair, but pairs
-    // whose bounding boxes do not overlap are skipped (a sweep over x):
-    // O(n log n) plus the pairs that overlap, instead of O(n^2).
-    var n = loop.length;
-    if (n < 4) return false;
-    var x0 = new Float64Array(n), x1 = new Float64Array(n);
-    var y0 = new Float64Array(n), y1 = new Float64Array(n);
-    var order = new Array(n);
-    for (var i = 0; i < n; i++) {
-      var a = loop[i], b = loop[(i + 1) % n];
-      x0[i] = a[0] < b[0] ? a[0] : b[0]; x1[i] = a[0] < b[0] ? b[0] : a[0];
-      y0[i] = a[1] < b[1] ? a[1] : b[1]; y1[i] = a[1] < b[1] ? b[1] : a[1];
-      order[i] = i;
-    }
-    order.sort(function (p, q) { return x0[p] - x0[q]; });
-    var active = [];
-    for (var k = 0; k < n; k++) {
-      var s = order[k];
-      var keep = [];
-      for (var m = 0; m < active.length; m++) {
-        var t = active[m];
-        if (x1[t] < x0[s]) continue;            // ends before s starts
-        keep.push(t);
-        if (y1[t] < y0[s] || y1[s] < y0[t]) continue;
-        var lo = s < t ? s : t, hi = s < t ? t : s;
-        if (hi - lo < 2 || (lo === 0 && hi === n - 1)) continue;   // adjacent
-        if (segmentsCross(loop[lo], loop[(lo + 1) % n], loop[hi], loop[(hi + 1) % n])) return true;
-      }
-      keep.push(s);
-      active = keep;
-    }
-    return false;
+    // Same answer as testing every non-adjacent segment pair; pairs whose
+    // bounding boxes do not overlap are skipped (a sweep over x).
+    return firstCrossing(loop) !== null;
   }
 
   // A dot is a small, compact, hole-free surface (a period, a status
