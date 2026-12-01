@@ -152,3 +152,35 @@ test('GR6 by construction: heavier weights never push ink past the frame', () =>
   const wide = M.weight([{ rule: 'nonzero', d: 'M12 6.1c3.26 0 5.9 2.64 5.9 5.9s-2.64 5.9-5.9 5.9-5.9-2.64-5.9-5.9 2.64-5.9 5.9-5.9z' }], 2, M.resolveParams({ frameInset: 4 }))[0].d;
   for (const s of M.parse(wide)) if (s.kind !== 'Z') assert.ok(s.end[0] <= 20.0001 && s.end[0] >= 3.9999, wide);
 });
+
+test('a round part touching the frame moves inward as a whole and stays round', () => {
+  // corner badge: disc touching x = 24 and y = 24, with a knockout bar inside it
+  const badge = [{ rule: 'evenodd', d: 'M18 12c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6 2.69-6 6-6zM17 15h2v4h-2z' }];
+  const roundness = (segs) => {
+    const pts = []; for (const s of segs) if (s.kind !== 'M' && s.kind !== 'Z') for (let i = 1; i <= 16; i++) pts.push(M.pointAt(s, i / 16));
+    const cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, cy = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+    const rs = pts.map((q) => Math.hypot(q[0] - cx, q[1] - cy)), r = rs.reduce((a, b) => a + b, 0) / rs.length;
+    return { cx, cy, r, dev: Math.max(...rs.map((x) => Math.abs(x - r))) / r, max: Math.max(...pts.map((q) => Math.max(q[0], q[1]))) };
+  };
+  for (const d of [0.125, 0.25]) {
+    const segs = M.parse(M.weight(badge, d)[0].d);
+    const disc = segs.slice(0, segs.findIndex((s, i) => i > 0 && s.kind === 'M'));
+    const r = roundness(disc);
+    assert.ok(r.dev < 0.005, `round within 0.5% at ${d}: ${r.dev}`);
+    assert.ok(Math.abs(r.r - (6 + d)) < 0.02, `radius grows by delta: ${r.r}`);
+    assert.ok(r.max <= 24.0001, `inside the frame: ${r.max}`);
+    // the knockout moved with the disc: same offset from the disc centre as drawn
+    const bar = segs.slice(segs.findIndex((s, i) => i > 0 && s.kind === 'M'));
+    const barStart = bar[0].end;
+    assert.ok(Math.abs((barStart[0] - r.cx) - (17 - 18 + d)) < 0.02, `bar follows the disc (its hole shrinks by delta): ${barStart} vs centre ${r.cx}`);
+  }
+  // with the old flat clamp (round parts off) the disc gets flattened at the frame
+  const flat = M.parse(M.weight(badge, 0.25, M.resolveParams({ roundTolerance: 0 }))[0].d);
+  assert.ok(roundness(flat.slice(0, flat.findIndex((s, i) => i > 0 && s.kind === 'M'))).dev > 0.005);
+});
+
+test('lighter weights move frame points inward (as the drawn 300 masters do); heavier ones hold them', () => {
+  const lighter = M.weight(EDGE, -0.25)[0].d, heavier = M.weight(EDGE, 0.25)[0].d;
+  assert.ok(lighter.startsWith('M0.25 8.25'), lighter);
+  assert.ok(heavier.startsWith('M0 7.75'), heavier);
+});
