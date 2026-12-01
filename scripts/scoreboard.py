@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(ROOT, 'topology'))
 sys.path.insert(0, os.path.join(ROOT, 'src'))
 import encode_v3 as E3  # noqa: E402
 
-RUNTIME = ['topology/renderer.js', 'topology/v3-decoder.js']
+RUNTIME = ['topology/core.js', 'topology/renderer.js', 'topology/v3-decoder.js']
 # A per-icon module wraps the path data in a component. This template has
 # the same parts as a generated web icon module (imports, a component
 # rendering <svg fill="currentColor" width="1em">, an export).

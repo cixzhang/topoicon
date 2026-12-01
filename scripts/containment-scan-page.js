@@ -13,7 +13,7 @@ const [rendererPath, modelPath, out] = process.argv.slice(2);
 const T = require('node:path').join(__dirname, '..', 'topology') + '/';
 const js = (p) => fs.readFileSync(p, 'utf8').replace(/<\/script/g, '<\\/script');
 const html = `<!doctype html><meta charset="utf-8"><pre id="out">running</pre>
-<script>${js(T + 'v3-decoder.js')}</script><script>${js(rendererPath)}</script><script>${js(T + 'modifier-raster.js')}</script><script>${js(T + 'modifiers.js')}</script>
+<script>${js(T + 'core.js')}</script><script>${js(T + 'v3-decoder.js')}</script><script>${js(rendererPath)}</script><script>${js(T + 'modifier-raster.js')}</script><script>${js(T + 'modifiers.js')}</script>
 <script>
 const R = window.TopoRenderer, MOD = window.TopoModifiers;
 const bytes = Uint8Array.from(atob('${fs.readFileSync(modelPath).toString('base64')}'), c => c.charCodeAt(0));
