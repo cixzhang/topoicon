@@ -1613,8 +1613,7 @@
       .replace(/>/g, '&gt;');
   }
 
-  // grid: the units of the path data (24, or an exact master's own size:
-  // a 20 px master drawn on a 20-unit grid keeps its source coordinates).
+  // grid: units of the path data (an exact master's own size, else 24).
   function svgOpen(size, opts, grid) {
     var a11y = (typeof opts.title === 'string' && opts.title)
       ? ' role="img">' + '<title>' + escapeText(opts.title) + '</title>'
