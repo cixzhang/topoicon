@@ -14,24 +14,35 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./modulate.js'), require('./point-delta.js'));
-  } else root.TopoVariant = factory(root.TopoModulate, root.TopoPointDelta);
-}(typeof self !== 'undefined' ? self : this, function (M, PD) {
+    module.exports = factory(require('./modulate.js'), require('./point-delta.js'), require('./fill-morph.js'));
+  } else root.TopoVariant = factory(root.TopoModulate, root.TopoPointDelta, root.TopoFill);
+}(typeof self !== 'undefined' ? self : this, function (M, PD, F) {
   'use strict';
+
+  // Set-level parameters are one flat table; each morph reads its own names.
+  function own(table, setParams) {
+    var out = {};
+    Object.keys(setParams || {}).forEach(function (k) { if (table[k]) out[k] = setParams[k]; });
+    return out;
+  }
 
   // Morph registry: name -> (paths, params, setParams) -> paths.
   var MORPHS = {
     weight: function (paths, params, setParams) {
-      var own = {};
-      Object.keys(params).forEach(function (k) { if (k !== 'delta') own[k] = params[k]; });
-      return M.weight(paths, params.delta || 0, M.resolveParams(setParams, own));
+      var mine = {};
+      Object.keys(params).forEach(function (k) { if (k !== 'delta') mine[k] = params[k]; });
+      return M.weight(paths, params.delta || 0, M.resolveParams(own(M.PARAMS, setParams), mine));
+    },
+    // GR8: fill the base drawing's holes (params.mask, else the set's default rule).
+    fill: function (paths, params, setParams) {
+      return F.fill(paths, params.mask === undefined ? null : { mask: params.mask }, own(F.PARAMS, setParams));
     },
     // GR9: scale the 24px drawing to px, then modulate by delta (px per side
     // at the target size) inside a px frame. Output is in px coordinates.
     size: function (paths, params, setParams) {
-      var px = params.px || 24, own = { frameMax: px };
-      Object.keys(params).forEach(function (k) { if (k !== 'delta' && k !== 'px') own[k] = params[k]; });
-      return M.weight(M.scalePaths(paths, px / 24), params.delta || 0, M.resolveParams(setParams, own));
+      var px = params.px || 24, mine = { frameMax: px };
+      Object.keys(params).forEach(function (k) { if (k !== 'delta' && k !== 'px') mine[k] = params[k]; });
+      return M.weight(M.scalePaths(paths, px / 24), params.delta || 0, M.resolveParams(own(M.PARAMS, setParams), mine));
     },
   };
 
@@ -43,7 +54,7 @@
   }
 
   function materialize(icon, request, opts) {
-    var o = opts || {}, P = M.resolveParams(o.params);
+    var o = opts || {}, P = M.resolveParams(own(M.PARAMS, o.params));
     var style = request.style || 'outline', weight = request.weight || P.anchorWeight, size = request.size || 24;
     var baseStyle = o.baseStyle || 'outline';
     var variants = icon.variants || icon;

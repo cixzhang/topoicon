@@ -220,7 +220,52 @@ def _glyph_gz(man, entries, name):
         return gz(d + "/o.bin")
 
 
-def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="outline"):
+def fill_anchors(man, keep, records, is_anchor, a, params, pool, base_style="outline"):
+    """GR8 fill morph with a per-glyph strategy: a style anchor (filled) is
+    built from the base anchor by filling holes. The set's default rule is
+    tried first (ships no strategy); else every subset of the holes (ships
+    its mask); a strategy that passes the gate replaces the drawn anchor.
+    Returns {anchor key: [fill morph]} for the anchors that still ship a
+    path (the best strategy, which the delta tier then predicts from)."""
+    jobs, meta = [], {}
+    for n, L in man["icons"].items():
+        by = {m["style"]: m for m in L if is_anchor(m)}
+        if base_style not in by:
+            continue
+        for style, m in by.items():
+            if style == base_style:
+                continue
+            k = "|".join(str(x) for x in (n, style, m["weight"], m["size"]))
+            jobs.append({"key": k, "paths": E3.source_paths(by[base_style]["file"])})
+            meta[k] = (n, m)
+    if not jobs:
+        return {}
+    r = subprocess.run(["node", os.path.join(ROOT, "scripts", "fill-candidates.js")],
+                       input=json.dumps({"params": params, "jobs": jobs}), capture_output=True, text=True, check=True, cwd=ROOT)
+    res = json.loads(r.stdout)
+    out = {}
+    for k, (n, m) in meta.items():
+        c = res.get(k) or {}
+        if "cands" not in c:
+            continue
+        master_svg = open(m["file"]).read()
+        scores = pool.map(_score, [(x["svg"], master_svg) for x in c["cands"]])
+        rec = next(x for x in records if x["icon"] == n and x["style"] == m["style"] and x["source"] == "anchor" and x["size"] == m["size"])
+        passing = [(s, x) for s, x in zip(scores, c["cands"]) if s >= a.threshold
+                   and glyph_score.structure_matches(compare(master_svg, x["svg"])) and contained(x["svg"], master_svg)]
+        best = max(zip(scores, c["cands"]), key=lambda t: t[0])
+        if passing:
+            s, x = next(((s, x) for s, x in passing if x["mask"] == c["defaultMask"]), passing[0])
+            morph = ["fill", {}] if x["mask"] == c["defaultMask"] else ["fill", {"mask": x["mask"]}]
+            rec.update(stored="fill", score=round(s, 4), fill="set default" if not morph[1] else {"mask": x["mask"]})
+            keep[n] = [{"style": m["style"], "weight": m["weight"], "size": m["size"], "morphs": [morph]} if e is m else e for e in keep[n]]
+        else:
+            rec.update(fill_best=round(best[0], 4))
+            out[k] = [["fill", {"mask": best[1]["mask"]}]]
+    return out
+
+
+def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="outline", anchor_morphs=None):
     """GR1 tier 2 (GR17): a variant that misses the gate ships as a point
     delta on its morph output when that is < 80% of the drawn path's bytes;
     a style anchor other than the base style (filled) ships as a delta on
@@ -240,12 +285,13 @@ def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="ou
     for n, by in anchors.items():
         if base_style in by:
             for style, m in by.items():
-                if style == base_style:
-                    continue
+                if style == base_style or not any(e is m for e in keep[n]):
+                    continue   # the base anchor, or an anchor the fill morph already generates
                 k = "|".join(str(x) for x in (n, style, m["weight"], m["size"]))
+                am = (anchor_morphs or {}).get(k, [])
                 jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": E3.source_paths(by[base_style]["file"]),
-                             "morphs": [], "tolerance": a.delta_tolerance})
-                where[k] = (n, m, next(r for r in records if r["icon"] == n and r["style"] == style and r["source"] == "anchor"), None)
+                             "morphs": am, "tolerance": a.delta_tolerance})
+                where[k] = (n, m, next(r for r in records if r["icon"] == n and r["style"] == style and r["source"] == "anchor"), am)
     if not jobs:
         return
     r = subprocess.run(["node", os.path.join(ROOT, "scripts", "encode-deltas.js")],
@@ -276,10 +322,10 @@ def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="ou
             continue
         keep[n] = trial
         for m, entry, rec, morphs, d in items:
-            if morphs:
-                rec.update(source="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
-            else:
+            if rec["source"] == "anchor":
                 rec.update(stored="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
+            else:
+                rec.update(source="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
 
 
 def main():
@@ -290,6 +336,8 @@ def main():
     ap.add_argument("--generator", choices=("modulate", "offset"), default="modulate")
     ap.add_argument("--deltas", choices=("on", "off"), default="on",
                     help="GR1 tier 2: store a variant that misses the gate as a point delta when it is < 80%% of the drawn path's bytes")
+    ap.add_argument("--fill", choices=("on", "off"), default="on",
+                    help="GR8: build the filled anchor from the outline anchor (fill morph, per-glyph strategy) when it passes the gate")
     ap.add_argument("--delta-tolerance", type=int, default=0,
                     help="largest residual left out, in steps of the master's last decimal (0 = exact)")
     ap.add_argument("--workers", type=int, default=int(os.environ.get("TOPO_WORKERS", min(4, os.cpu_count() or 1))))
@@ -408,8 +456,12 @@ def main():
                 if modulate and best_d is not None:
                     pending.append((n, m, rec, [morph_of(m, dict(placement, delta=best_d))]))
             records.append(rec)
+    anchor_morphs = {}
+    if modulate and a.fill == "on":
+        with Pool(max(1, a.workers)) as pool:
+            anchor_morphs = fill_anchors(man, keep, records, is_anchor, a, params, pool)
     if modulate and a.deltas == "on":
-        add_deltas(man, keep, records, pending, is_anchor, a, params)
+        add_deltas(man, keep, records, pending, is_anchor, a, params, anchor_morphs=anchor_morphs)
     package = dict(man, icons=keep)
     if modulate:
         package["topology"] = "none"
@@ -427,6 +479,8 @@ def main():
                "drawn": sum(1 for r in records if r["source"] == "drawn"),
                "delta": sum(1 for r in records if r["source"] == "delta"),
                "anchors_as_delta": sum(1 for r in records if r.get("stored") == "delta"),
+               "anchors_as_fill": sum(1 for r in records if r.get("stored") == "fill"),
+               "anchors_as_fill_set_default": sum(1 for r in records if r.get("fill") == "set default"),
                "delta_tolerance": a.delta_tolerance,
                "dropped_by_structure_only": sum(1 for r in records if r.get("reason") == "structure"),
                "anchors": sum(1 for r in records if r["source"] == "anchor"),

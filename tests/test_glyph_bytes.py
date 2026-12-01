@@ -21,7 +21,7 @@ class GlyphBytesTest(unittest.TestCase):
         cls.pkg = json.load(open(os.path.join(pkg, "manifest.json")))
 
     def test_every_glyph_with_a_default_svg_is_measured(self):
-        self.assertEqual([g["icon"] for g in self.report["per_glyph"]], ["flower-moved", "ring", "ring-respelled"])
+        self.assertEqual([g["icon"] for g in self.report["per_glyph"]], ["flower-moved", "ring", "ring-filled", "ring-respelled"])
 
     def test_ratios_are_bytes_over_the_default_svg(self):
         for g in self.report["per_glyph"]:
@@ -57,7 +57,7 @@ if __name__ == "__main__":
 class SetBytesTest(GlyphBytesTest):
     def test_the_set_is_measured_every_way_it_can_ship(self):
         s = self.report["set"]
-        self.assertEqual(s["variants"], 10)
+        self.assertEqual(s["variants"], 12)
         for k in ("svg_files", "svg_bundle", "svg_sprite", "topoicon_package", "topoicon_anchors", "topoicon_anchors_exact"):
             self.assertGreater(s["bytes"][k], 0, k)
         self.assertLessEqual(s["bytes"]["topoicon_anchors_exact"], s["bytes"]["topoicon_anchors"])
