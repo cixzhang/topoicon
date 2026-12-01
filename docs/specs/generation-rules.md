@@ -440,7 +440,7 @@ Cindy (11/30): derive the fill rules from real icons; the fill transform takes a
   master and its path data are unchanged under the modifier; grid-fitted
   overlay stroke edges land on whole pixels at 16, 20 and 24 px.
 - **Flags:** `slash-crosses-small-detail` (the knockout band touches a
-  feature narrower than two strokes, for example a dot);
+  feature at most two strokes wide, for example a dot);
   `badge-covers-feature` / `overlay-covers-feature` (at least half of a
   surface or hole is inside the knockout); `level-cavity-not-rectangular`
   (the hole is less than 80% of its bounding box); `level-gap-clamped`
