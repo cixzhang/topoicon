@@ -9,10 +9,11 @@ import glyph_score  # noqa: E402
 FIX = os.path.join(ROOT, "test", "fixtures", "delta")
 
 
-def package(threshold):
+def package(threshold, generator="modulate"):
     out = tempfile.mkdtemp()
     r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "package-glyphs.py"), "--masters",
-                        os.path.join(FIX, "manifest.json"), "--out", out, "--threshold", str(threshold)],
+                        os.path.join(FIX, "manifest.json"), "--out", out, "--threshold", str(threshold),
+                        "--generator", generator, "--workers", "2"],
                        capture_output=True, text=True, cwd=ROOT)
     assert r.returncode == 0, r.stderr[-2000:]
     return out, json.load(open(os.path.join(out, "manifest.json"))), json.load(open(os.path.join(out, "summary.json")))
@@ -34,10 +35,40 @@ class PackageTest(unittest.TestCase):
             if r["source"] == "generated":
                 self.assertGreaterEqual(r["score"], glyph_score.GENERATE_THRESHOLD, r)
                 self.assertFalse(r.get("structure"), "a generated variant keeps the master's features")
-                self.assertNotIn(key, variants, "a generated variant ships no path")
+                self.assertFalse((variants.get(key) or {}).get("exact"), "a generated variant ships no path")
             else:
                 src = E3.source_paths(files[(r["icon"], r["style"], r["weight"])])
                 self.assertEqual([values(p["d"]) for p in variants[key]["exact"]], [values(p["d"]) for p in src], r)
+        self.assertEqual(summary["variants"], len(records))
+
+    def test_generated_variants_rebuild_from_the_model_and_pass_the_gate(self):
+        """GR17: the runtime builds each generated variant from model.bin alone
+        (set-default morph or the stored per-variant parameter), and that
+        build is what passed the gate."""
+        out, records, summary = package(glyph_score.GENERATE_THRESHOLD)
+        self.assertEqual(summary["generator"], "modulate")
+        gen = [r for r in records if r["source"] == "generated"]
+        self.assertTrue(gen, "the fixture has generated variants")
+        req = os.path.join(out, "req.json")
+        json.dump([{k: r[k] for k in ("icon", "style", "weight", "size")} for r in gen], open(req, "w"))
+        built = json.loads(subprocess.run(["node", os.path.join(ROOT, "scripts", "materialize.js"),
+                                           os.path.join(out, "model.bin"), req],
+                                          capture_output=True, text=True, check=True, cwd=ROOT).stdout)
+        man = json.load(open(os.path.join(FIX, "manifest.json")))
+        files = {(n, m["style"], m["weight"]): os.path.join(ROOT, m["file"]) for n, L in man["icons"].items() for m in L}
+        for r in gen:
+            b = built["|".join(str(r[k]) for k in ("icon", "style", "weight", "size"))]
+            self.assertNotIn("error", b)
+            master = open(files[(r["icon"], r["style"], r["weight"])]).read()
+            self.assertGreaterEqual(glyph_score.iou(b["svg"], master), glyph_score.GENERATE_THRESHOLD, r)
+            self.assertTrue(glyph_score.structure_matches(glyph_score.compare_features(master, b["svg"])), r)
+        model = E3.parse_model(open(os.path.join(out, "model.bin"), "rb").read())
+        for name, icon in model["icons"].items():
+            for key, v in icon["variants"].items():
+                self.assertFalse(v["surfaces"], "modulation needs no topology in the package")
+
+    def test_offset_generator_still_packages(self):
+        _, records, summary = package(glyph_score.GENERATE_THRESHOLD, "offset")
         self.assertEqual(summary["variants"], len(records))
 
     def test_threshold_is_a_parameter(self):

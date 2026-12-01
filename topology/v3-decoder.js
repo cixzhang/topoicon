@@ -39,6 +39,7 @@
   var MAGIC = [0x54, 0x50, 0x4F, 0x33]; // "TPO3"
   var VERSION = 3;
   var VERSION_EXACT = 4;   // v3 + per-master exact path data and axes (GR1)
+  var VERSION_MORPHS = 5;  // v4 + per-variant morphs and point deltas (GR17)
   var COMMANDS = 'MmLlHhVvCcSsQqTtAaZz';
   var FLAG_SUBSET = 1;
   var FLATTEN_TOL = 0.05;  // encoder's flatten tolerance, SVG units
@@ -293,6 +294,15 @@
         master.roles = [];
         for (var q = 0; q < nRoles; q++) master.roles.push(r.u8() ? 'secondary' : 'primary');
       }
+      if (ext & 8) {
+        master.morphs = [];
+        for (var mi = 0, nm = r.uvarint(); mi < nm; mi++) {
+          var mname = strings[r.uvarint()], params = {};
+          for (var pi = 0, np = r.uvarint(); pi < np; pi++) params[strings[r.uvarint()]] = r.svarint() / 1000;
+          master.morphs.push([mname, params]);
+        }
+      }
+      if (ext & 16) master.delta = r.raw(r.uvarint());
     }
     return master;
   }
@@ -340,7 +350,7 @@
       if (magic[i] !== MAGIC[i]) throw new Error('not a v3 model (bad magic)');
     }
     var version = r.uvarint();
-    if (version !== VERSION && version !== VERSION_EXACT) {
+    if (version !== VERSION && version !== VERSION_EXACT && version !== VERSION_MORPHS) {
       throw new Error('unsupported v3 version ' + version);
     }
     var grid = r.uvarint();
@@ -893,7 +903,9 @@
       }),
       critical: expandCritical(master.critical || null),
       exact: master.exact,
-      axes: master.axes
+      axes: master.axes,
+      morphs: master.morphs,
+      delta: master.delta
     };
   }
 

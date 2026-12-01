@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
 """Package a glyph set under the generate-or-draw rule (GR1 refined).
 
-  python3 scripts/package-glyphs.py --masters manifest.json --out dist/package [--threshold 0.97]
+  python3 scripts/package-glyphs.py --masters manifest.json --out dist/package
+      [--threshold 0.97] [--generator modulate|offset] [--workers N]
 
-For every master that is not an anchor, the runtime's own generator (the
-anchor of its style plus the weight transform, scripts/render-variants.js)
-renders the variant, and topology/glyph_score.iou scores it against the
-drawn master. A variant that scores >= threshold ships as parameters only
+For every master that is not an anchor, the runtime's own generator renders
+the variant, and topology/glyph_score.iou scores it against the drawn master.
+Generators:
+  modulate (default, GR17)  the weight modulation on the anchor's exact path
+      (topology/modulate.js). The set default (delta from the declared stroke
+      rate) is tried first; when it misses the gate, the per-side delta is
+      fitted for that variant and stored as the variant's morph parameter
+      (a few bytes). Anchors ship without topology.
+  offset  the topology offset of the anchor (topology/renderer.js,
+      scripts/render-variants.js); anchors ship with topology. A variant that scores >= threshold ships as parameters only
 (generated); the rest ship their drawn path exactly. Writes:
 
   model.bin        anchors (topology + exact) + drawn masters (exact)
@@ -22,6 +29,7 @@ masters in model.bin until the decoder reads deltas.
   summary.json     gzip bytes: every master exact vs the package
 """
 import argparse, gzip, json, os, subprocess, sys, tempfile
+from multiprocessing import Pool
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src")); sys.path.insert(0, os.path.join(ROOT, "topology"))
 import glyph_score  # noqa: E402
@@ -68,11 +76,103 @@ def gz(path):
     return len(gzip.compress(open(path, "rb").read(), 9))
 
 
+COARSE = [round(-1 + 0.05 * i, 3) for i in range(41)]
+
+
+def _render_modulated(jobs, params=None):
+    r = subprocess.run(["node", os.path.join(ROOT, "scripts", "render-modulated.js")],
+                       input=json.dumps({"params": params or {}, "jobs": jobs}),
+                       capture_output=True, text=True, check=True, cwd=ROOT)
+    return json.loads(r.stdout)
+
+
+def _score(args):
+    svg, master_svg = args
+    try:
+        return glyph_score.iou(svg, master_svg)
+    except Exception:  # noqa: BLE001  (an unreadable render scores 0)
+        return 0.0
+
+
+def _bounds(svg):
+    try:
+        return glyph_score.path_of(svg).bounds
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def contained(svg, master_svg, grid=24.0, tol=0.05):
+    """GR6: the generated variant stays inside the grid, or inside the drawn
+    master's own bounds when the master itself leaves the grid."""
+    b, mb = _bounds(svg), _bounds(master_svg)
+    if not b:
+        return False
+    lo = min(0.0, mb[0] if mb else 0.0, mb[1] if mb else 0.0) - tol
+    hi = max(grid, mb[2] if mb else grid, mb[3] if mb else grid) + tol
+    return b[0] >= lo and b[1] >= lo and b[2] <= hi and b[3] <= hi
+
+
+# Where a closed stroke grows, tried when the centred modulation misses:
+# inward only (the silhouette stays) and outward only (GR17 outerFactor/holeFactor).
+PLACEMENTS = [{}, {"outerFactor": 0, "holeFactor": 2}, {"outerFactor": 2, "holeFactor": 0}]
+
+
+def _fit_one_placement(cells, pool, params, extra):
+    out = {}
+    jobs = [{"key": k, "paths": p, "deltas": COARSE + [nom]} for k, p, m, nom in cells]
+    R = _render_modulated(jobs, dict(params or {}, **extra))
+    fine_jobs = {}
+    for k, p, m, nom in cells:
+        svgs = R[k]
+        if isinstance(svgs, dict):
+            out[k] = {"nominal": (0.0, None), "best": (nom, 0.0, None), "error": svgs["error"]}
+            continue
+        sc = pool.map(_score, [(svg, m) for svg in svgs])
+        i = max(range(len(COARSE)), key=lambda j: sc[j])
+        out[k] = {"nominal": (sc[-1], svgs[-1])}
+        fine_jobs[k] = [round(COARSE[i] + 0.005 * j, 3) for j in range(-10, 11)]
+    R = _render_modulated([{"key": k, "paths": p, "deltas": fine_jobs[k]} for k, p, m, nom in cells if k in fine_jobs],
+                          dict(params or {}, **extra))
+    for k, p, m, nom in cells:
+        if k not in fine_jobs:
+            continue
+        sc = pool.map(_score, [(svg, m) for svg in R[k]])
+        i = max(range(len(sc)), key=lambda j: sc[j])
+        out[k]["best"] = (fine_jobs[k][i], sc[i], R[k][i], extra)
+    return out
+
+
+def fit_modulated(cells, pool, threshold, params=None, passes=None):
+    """cells: [(key, anchor_paths, master_svg, nominal_delta)].
+    Returns {key: {"nominal": (score, svg), "best": (delta, score, svg, placement)}}:
+    the set default, and the best per-variant delta (coarse grid, then fine),
+    first with the stroke centred, then, for variants that still miss the
+    threshold, with the stroke growing inward or outward only. `passes`
+    (svg, master_svg) -> bool is the full gate."""
+    out = _fit_one_placement(cells, pool, params, PLACEMENTS[0]) if cells else {}
+    ok = passes or (lambda svg, master: True)
+    for extra in PLACEMENTS[1:]:
+        todo = [c for c in cells if c[0] in out and "best" in out[c[0]]
+                and not (out[c[0]]["best"][1] >= threshold and ok(out[c[0]]["best"][2], c[2]))]
+        if not todo:
+            break
+        alt = _fit_one_placement(todo, pool, params, extra)
+        for c in todo:
+            a, b = alt.get(c[0]), out[c[0]]
+            if a and "best" in a and a["best"][1] >= threshold and ok(a["best"][2], c[2]) and \
+                    not (b["best"][1] >= threshold and ok(b["best"][2], c[2])):
+                b["best"] = a["best"]
+    return out
+
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--masters", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--threshold", type=float, default=glyph_score.GENERATE_THRESHOLD)
+    ap.add_argument("--generator", choices=("modulate", "offset"), default="modulate")
+    ap.add_argument("--workers", type=int, default=int(os.environ.get("TOPO_WORKERS", min(4, os.cpu_count() or 1))))
     a = ap.parse_args()
     man = json.load(open(a.masters))
     base_dir = os.path.dirname(os.path.abspath(a.masters))
@@ -84,18 +184,38 @@ def main():
     anchor_w = man.get("anchor_weight", 500)
     os.makedirs(a.out, exist_ok=True)
     is_anchor = lambda m: m["weight"] == anchor_w and m["size"] == 24
-    anchors = {"anchor_weight": anchor_w, "topology": "anchors",
-               "icons": {n: [m for m in L if is_anchor(m)] for n, L in man["icons"].items()}}
-    anchors_bin = os.path.join(a.out, "anchors.bin")
-    encode(anchors, anchors_bin)
-    requests = [{"icon": n, "style": m["style"], "weight": m["weight"], "size": m["size"]}
-                for n, L in man["icons"].items() for m in L if not is_anchor(m)]
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump(requests, f)
-        rp = f.name
-    rendered = json.loads(subprocess.run(["node", os.path.join(ROOT, "scripts", "render-variants.js"), anchors_bin, rp],
-                                         capture_output=True, text=True, check=True, cwd=ROOT).stdout)
-    os.unlink(rp)
+    vkey = lambda n, m: "|".join(str(x) for x in (n, m["style"], m["weight"], m["size"]))
+    modulate = a.generator == "modulate"
+    params = man.get("params") or {}       # set-level morph parameters (GR17)
+    rendered, fitted = {}, {}
+    if modulate:
+        stroke = params.get("strokePer100", 0.25) * params.get("weightScale", 1)
+        cells = []
+        for n, L in man["icons"].items():
+            anchors = {m["style"]: m for m in L if is_anchor(m)}
+            for m in L:
+                if is_anchor(m) or m["style"] not in anchors or m["size"] != 24:
+                    continue
+                nominal = round((m["weight"] - anchor_w) / 100 * stroke / 2, 3)
+                cells.append((vkey(n, m), E3.source_paths(anchors[m["style"]]["file"]), open(m["file"]).read(), nominal))
+        def passes(svg, master_svg):
+            return (glyph_score.structure_matches(glyph_score.compare_features(master_svg, svg))
+                    and contained(svg, master_svg))
+        with Pool(max(1, a.workers)) as pool:
+            fitted = fit_modulated(cells, pool, a.threshold, params, passes)
+    else:
+        anchors = {"anchor_weight": anchor_w, "topology": "anchors",
+                   "icons": {n: [m for m in L if is_anchor(m)] for n, L in man["icons"].items()}}
+        anchors_bin = os.path.join(a.out, "anchors.bin")
+        encode(anchors, anchors_bin)
+        requests = [{"icon": n, "style": m["style"], "weight": m["weight"], "size": m["size"]}
+                    for n, L in man["icons"].items() for m in L if not is_anchor(m)]
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(requests, f)
+            rp = f.name
+        rendered = json.loads(subprocess.run(["node", os.path.join(ROOT, "scripts", "render-variants.js"), anchors_bin, rp],
+                                             capture_output=True, text=True, check=True, cwd=ROOT).stdout)
+        os.unlink(rp)
     records, keep = [], {}
     for n, L in man["icons"].items():
         keep[n] = []
@@ -103,43 +223,83 @@ def main():
             rec = {"icon": n, "style": m["style"], "weight": m["weight"], "size": m["size"]}
             if is_anchor(m):
                 rec.update(source="anchor", score=1.0); keep[n].append(m)
+                records.append(rec)
+                continue
+            master_svg = open(m["file"]).read()
+            k = vkey(n, m)
+            morphs = None
+            if modulate:
+                fit = fitted.get(k)
+                nom_score, nom_svg = fit["nominal"] if fit else (0.0, None)
+                best_d, best_score, best_svg, placement = fit.get("best", (None, 0.0, None, {})) if fit else (None, 0.0, None, {})
+
+                def gate(score, svg):
+                    if not svg or score < a.threshold:
+                        return False, None
+                    cmp = glyph_score.compare_features(master_svg, svg)
+                    return glyph_score.structure_matches(cmp) and contained(svg, master_svg), cmp
+                ok, cmp = gate(nom_score, nom_svg)
+                if ok:
+                    score, svg = nom_score, nom_svg
+                    rec["params"] = "set default"
+                else:
+                    ok, cmp = gate(best_score, best_svg)
+                    score, svg = best_score, best_svg
+                    if ok:
+                        morphs = [["weight", dict(placement, delta=best_d)]]
+                        rec["params"] = dict(placement, delta=best_d)
+                rec["set_default_score"] = round(nom_score, 4)
+                if best_d is not None:
+                    rec["fit"] = dict(placement, delta=best_d, score=round(best_score, 4))
+                cmp = cmp if cmp is not None else (glyph_score.compare_features(master_svg, svg) if svg else
+                                                   {"missing": [("body", [12, 12])], "extra": [], "merged": [], "split": []})
+                structure = glyph_score.structure_matches(cmp)
+                contain = None if not svg or contained(svg, master_svg) else ["containment: outside the grid"]
             else:
-                svg = rendered.get("|".join(str(x) for x in (n, m["style"], m["weight"], m["size"])))
-                master_svg = open(m["file"]).read()
+                svg = rendered.get(k)
                 score = glyph_score.iou(svg, master_svg) if svg else 0.0
                 cmp = glyph_score.compare_features(master_svg, svg) if svg else {"missing": [("body", [12, 12])], "extra": [], "merged": [], "split": []}
                 structure = glyph_score.structure_matches(cmp)
-                rec.update(score=round(score, 4), structure={k: v for k, v in cmp.items() if v})
-                contain = rendered.get("_flags", {}).get("|".join(str(x) for x in (n, m["style"], m["weight"], m["size"])))
-                if contain:
-                    rec["containment"] = contain
-                if score >= a.threshold and structure and not contain:
-                    rec["source"] = "generated"
+                contain = rendered.get("_flags", {}).get(k)
+            rec.update(score=round(score, 4), structure={kk: v for kk, v in cmp.items() if v})
+            if contain:
+                rec["containment"] = contain
+            if score >= a.threshold and structure and not contain:
+                rec["source"] = "generated"
+                if morphs:   # a per-variant parameter override ships; the set default ships nothing
+                    keep[n].append({"style": m["style"], "weight": m["weight"], "size": m["size"], "morphs": morphs})
+            else:
+                # refine the transform first; else a small delta on the generated output; else the drawn master
+                db, full = (delta_bytes(svg, m["file"]) if svg and not modulate else (None, None))
+                if db is not None and db < 0.8 * full:
+                    rec.update(source="delta", delta_bytes=db, full_bytes=full)
                 else:
-                    # refine the transform first; else a small delta on the generated output; else the drawn master
-                    db, full = delta_bytes(svg, m["file"]) if svg else (None, None)
-                    if db is not None and db < 0.8 * full:
-                        rec.update(source="delta", delta_bytes=db, full_bytes=full)
-                    else:
-                        rec["source"] = "drawn"
-                    rec["reason"] = "overlap" if score < a.threshold else ("structure" if not structure else "containment")
-                    keep[n].append(m)
+                    rec["source"] = "drawn"
+                rec["reason"] = "overlap" if score < a.threshold else ("structure" if not structure else "containment")
+                keep[n].append(m)
             records.append(rec)
     package = dict(man, icons=keep)
+    if modulate:
+        package["topology"] = "none"
     pkg_bin = os.path.join(a.out, "model.bin")
     encode(package, pkg_bin)
     full_bin = os.path.join(a.out, "all-masters.bin")
     encode(man, full_bin)
-    summary = {"threshold": a.threshold, "variants": len(records),
+    bare_bin = os.path.join(a.out, "all-masters-no-topology.bin")
+    encode(dict(man, topology="none"), bare_bin)
+    summary = {"threshold": a.threshold, "generator": a.generator, "variants": len(records),
                "generated": sum(1 for r in records if r["source"] == "generated"),
+               "generated_set_default": sum(1 for r in records if r.get("params") == "set default"),
                "drawn": sum(1 for r in records if r["source"] == "drawn"),
                "delta": sum(1 for r in records if r["source"] == "delta"),
                "dropped_by_structure_only": sum(1 for r in records if r.get("reason") == "structure"),
                "anchors": sum(1 for r in records if r["source"] == "anchor"),
-               "gz_all_masters_exact": gz(full_bin), "gz_package": gz(pkg_bin)}
+               "gz_all_masters_exact": gz(full_bin), "gz_all_masters_exact_no_topology": gz(bare_bin),
+               "gz_package": gz(pkg_bin)}
     json.dump(records, open(os.path.join(a.out, "manifest.json"), "w"), indent=1)
     json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
     os.unlink(full_bin)
+    os.unlink(bare_bin)
     print(json.dumps(summary))
 
 
