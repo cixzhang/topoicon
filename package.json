@@ -13,6 +13,7 @@
   "scripts": {
     "test": "node --test 'test/**/*.test.js'",
     "rules:report": "node scripts/rules-report.js",
-    "test:types": "npx -y -p typescript@5.6 tsc -p types/tsconfig.json"
+    "test:types": "npx -y -p typescript@5.6 tsc -p types/tsconfig.json",
+    "lint:masters": "node scripts/lint-masters.js"
   }
 }
