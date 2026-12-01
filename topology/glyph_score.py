@@ -2,8 +2,17 @@
 
   iou(svg_text_a, svg_text_b) -> overlap of the filled outlines (intersection over union)
 
-Uses skia-pathops booleans on the SVG path data; areas use even-odd nesting
-so contour direction and unsimplifiable input do not distort the score.
+The overlap is measured by scanlines: every row (ROW_U apart) is cut by the
+flattened outlines of both drawings, each <path> is filled with its own
+fill rule, the paths are united, and the overlap is the total length of
+the rows' intersection over the total length of their union. Within a row
+the lengths are exact, so the only error is the row sampling (well under
+0.001 at ROW_U = 0.02u on the 24u grid).
+
+Boolean path operations (skia-pathops) are not used for the score: on two
+nearly identical outlines with coincident edges they can return an
+intersection larger than the union without raising, which scored a 0.77
+variant as 1.0 and a 1.0 variant as 0.77.
 """
 import math
 import re
@@ -108,12 +117,120 @@ def _op(a, b, kind):
     raise pathops.PathOpsError("boolean operation failed")
 
 
+ROW_U = 0.02          # scanline spacing in SVG units
+CURVE_STEPS = 16      # line pieces per curve when flattening for the score
+
+
+def _polygons(d):
+    """Path data -> closed polygons (flattened)."""
+    p = pathops.Path()
+    parse_path(d, p.getPen())
+    polys, cur, pts = [], (0.0, 0.0), []
+    for verb, seg in p.segments:
+        if verb == "moveTo":
+            if len(pts) >= 3:
+                polys.append(pts)
+            pts = [seg[0]]; cur = seg[0]
+        elif verb == "lineTo":
+            pts.append(seg[0]); cur = seg[0]
+        elif verb == "curveTo":
+            a, b, c = seg
+            for i in range(1, CURVE_STEPS + 1):
+                t = i / CURVE_STEPS; u = 1 - t
+                pts.append((u ** 3 * cur[0] + 3 * u * u * t * a[0] + 3 * u * t * t * b[0] + t ** 3 * c[0],
+                            u ** 3 * cur[1] + 3 * u * u * t * a[1] + 3 * u * t * t * b[1] + t ** 3 * c[1]))
+            cur = c
+        elif verb == "qCurveTo":
+            qs = [x for x in seg if x is not None]
+            for k in range(len(qs) - 1):
+                a = qs[k]
+                c = qs[k + 1] if k == len(qs) - 2 else ((qs[k][0] + qs[k + 1][0]) / 2, (qs[k][1] + qs[k + 1][1]) / 2)
+                for i in range(1, CURVE_STEPS + 1):
+                    t = i / CURVE_STEPS; u = 1 - t
+                    pts.append((u * u * cur[0] + 2 * u * t * a[0] + t * t * c[0], u * u * cur[1] + 2 * u * t * a[1] + t * t * c[1]))
+                cur = c
+        elif verb in ("closePath", "endPath"):
+            if len(pts) >= 3:
+                polys.append(pts)
+            pts = []
+    if len(pts) >= 3:
+        polys.append(pts)
+    return polys
+
+
+def _shape(svg_text):
+    """SVG text -> [(evenodd, polygons)] per <path>, in paint order."""
+    out = []
+    for m in re.finditer(r"<path\b([^>]*)>", svg_text):
+        attrs = m.group(1)
+        d = re.search(r'\sd="([^"]+)"', attrs)
+        if d:
+            out.append((bool(re.search(r'fill-rule="evenodd"|fillRule="evenodd"', attrs)), _polygons(d.group(1))))
+    return out
+
+
+def _row_spans(shape, y):
+    """Filled x-intervals of a shape on the row at height y (union of its paths)."""
+    spans = []
+    for evenodd, polys in shape:
+        xs = []
+        for poly in polys:
+            n = len(poly)
+            for i in range(n):
+                x0, y0 = poly[i]; x1, y1 = poly[(i + 1) % n]
+                if (y0 <= y) != (y1 <= y):
+                    xs.append((x0 + (y - y0) * (x1 - x0) / (y1 - y0), 1 if y1 > y0 else -1))
+        xs.sort()
+        w = 0
+        for i, (x, dirn) in enumerate(xs):
+            was = (w % 2 != 0) if evenodd else (w != 0)
+            w += dirn
+            now = (w % 2 != 0) if evenodd else (w != 0)
+            if not was and now:
+                start = x
+            elif was and not now:
+                spans.append((start, x))
+    spans.sort()
+    merged = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return merged
+
+
+def _overlap(a, b):
+    i = j = 0
+    inter = 0.0
+    while i < len(a) and j < len(b):
+        lo, hi = max(a[i][0], b[j][0]), min(a[i][1], b[j][1])
+        if hi > lo:
+            inter += hi - lo
+        if a[i][1] < b[j][1]:
+            i += 1
+        else:
+            j += 1
+    return inter
+
+
 def iou(a_svg, b_svg):
-    a, b = path_of(a_svg), path_of(b_svg)
-    u = area(_op(a, b, pathops.PathOp.UNION))
-    if u <= 0:
+    A, B = _shape(a_svg), _shape(b_svg)
+    ys = [y for poly_set in (A, B) for _r, polys in poly_set for poly in polys for _x, y in poly]
+    if not ys:
         return 1.0
-    return min(1.0, area(_op(a, b, pathops.PathOp.INTERSECTION)) / u)
+    y0, y1 = min(ys), max(ys)
+    inter = union = 0.0
+    y = y0 + ROW_U / 2
+    while y < y1:
+        sa, sb = _row_spans(A, y), _row_spans(B, y)
+        i = _overlap(sa, sb)
+        inter += i
+        union += sum(s[1] - s[0] for s in sa) + sum(s[1] - s[0] for s in sb) - i
+        y += ROW_U
+    if union <= 0:
+        return 1.0
+    return min(1.0, inter / union)
 
 
 # ------------------------------------------------------------ feature structure
