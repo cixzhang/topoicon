@@ -49,7 +49,7 @@ class PackageTest(unittest.TestCase):
                 src = E3.source_paths(files[(r["icon"], r["style"], r["weight"], r["size"])])
                 self.assertEqual([values(p["d"]) for p in variants[key]["exact"]], [values(p["d"]) for p in src], r)
         self.assertEqual(summary["variants"], len(records))
-        self.assertEqual(sorted((r["icon"], r["fill"]) for r in fills), [("flower-moved", "set default"), ("ring-filled", "set default")],
+        self.assertEqual(sorted((r["icon"], r["fill"]) for r in fills), [("flower-filled", "set default"), ("flower-moved", "set default"), ("ring-filled", "set default")],
                          "the outline ring with its hole filled is the filled ring; a filled anchor equal to the outline needs no fill")
         # a delta decodes to the drawn master exactly (same commands and values)
         self.assertTrue(deltas, "the fixture has delta variants")
