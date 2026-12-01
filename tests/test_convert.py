@@ -52,3 +52,49 @@ class ClipDefsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoundStrokeTest(unittest.TestCase):
+    """A stroked circle (the Lucide camera lens: r 3, stroke 2) converts to round outlines."""
+
+    def radial_error(self, path, cx, cy):
+        import math, re
+        from convert import _pathops_to_d
+        worst = 0.0
+        for sub in re.split(r"(?=M)", _pathops_to_d(path)):
+            toks = re.findall(r"[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?", sub)
+            pts, cur, cmd, i = [], None, None, 0
+            while i < len(toks):
+                if toks[i].isalpha():
+                    cmd = toks[i]; i += 1
+                    if cmd in "Zz":
+                        continue
+                n = [float(x) for x in toks[i:i + (4 if cmd == "Q" else 2)]]
+                if cmd == "Q":
+                    a, end = (n[0], n[1]), (n[2], n[3])
+                    for k in range(1, 9):
+                        t = k / 8; u = 1 - t
+                        pts.append((u * u * cur[0] + 2 * u * t * a[0] + t * t * end[0],
+                                    u * u * cur[1] + 2 * u * t * a[1] + t * t * end[1]))
+                    cur, i = end, i + 4
+                else:
+                    cur, i = (n[0], n[1]), i + 2
+                    pts.append(cur)
+            if len(pts) < 4:
+                continue
+            rs = [math.hypot(x - cx, y - cy) for x, y in pts]
+            r = sum(rs) / len(rs)
+            worst = max(worst, max(abs(x - r) for x in rs) / r)
+        return worst
+
+    def test_small_stroked_circle_is_round(self):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" '
+               'stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="3"/></svg>')
+        conv = convert_svg(svg)
+        self.assertEqual(len(conv["paths"]), 1)
+        # was 3.2% (4 quadratic pieces per circle) before STROKE_PRECISION_SCALE
+        self.assertLess(self.radial_error(conv["paths"][0], 12, 13), 0.005)
+        for sw, (r_in, r_out) in ((1.5, (2.25, 3.75)), (2.5, (1.75, 4.25))):
+            conv = convert_svg(svg, stroke_width=sw)
+            b = conv["paths"][0].bounds
+            self.assertAlmostEqual(b[2] - b[0], 2 * r_out, delta=0.02)
