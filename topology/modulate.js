@@ -57,6 +57,10 @@
       doc: 'Margin inside the frame that moved points may not cross, SVG units (the live area edge).' },
     frameMin: { type: 'number', default: 0, min: -24, max: 24, doc: 'Frame edge (left and top), SVG units.' },
     frameMax: { type: 'number', default: 24, min: 0, max: 48, doc: 'Frame edge (right and bottom), SVG units.' },
+    sliverMaxArea: { type: 'number', default: 0.1, min: 0, max: 2,
+      doc: 'A loop that returns to its start point (a run of segments inside a contour, or a whole contour) and encloses at most this much area, in square SVG units, is a sliver: a drawing artefact, not a feature. It moves rigidly with the point it hangs on, so a weight change cannot open it into a spike.' },
+    sliverMaxExtent: { type: 'number', default: 1.5, min: 0, max: 6,
+      doc: 'Largest width or height of a sliver, SVG units.' },
     sizeBoostPer8px: { type: 'number', default: 0.25, min: -2, max: 2,
       doc: 'GR9: extra weight per side, in px at the target size, for each 8px below 24 (small icons are drawn heavier). Fitted on the drawn Heroicons 20/16 masters: median +0.15px at 20, +0.25px at 16.' },
     precision: { type: 'number', default: 3, min: 0, max: 6,
@@ -310,6 +314,7 @@
     });
     var prepared = { params: P, paths: parsed };
     plan(prepared);
+    markSlivers(prepared);
     findRoundParts(prepared);
     return prepared;
   }
@@ -394,6 +399,101 @@
   }
 
   function scale(v, k) { return [v[0] * k, v[1] * k]; }
+
+  // Slivers: tiny loops that return to their start point. Moving their
+  // points along their own normals opens them into spikes (wristband's
+  // drawn 300/400/500 masters carry one at 16.5,4). A sliver moves rigidly
+  // with the point it hangs on; the neighbouring segments move as if the
+  // sliver were not there.
+  var SLIVER_EPS = 0.01;
+  function runPoints(segs) {
+    var pts = [segs[0].p0];
+    segs.forEach(function (s) { var n = s.kind === 'L' || s.kind === 'Z' ? 1 : 12; for (var i = 1; i <= n; i++) pts.push(pointAt(s, i / n)); });
+    return pts;
+  }
+  function extentOf(pts) {
+    var xs = pts.map(function (q) { return q[0]; }), ys = pts.map(function (q) { return q[1]; });
+    return Math.max(Math.max.apply(null, xs) - Math.min.apply(null, xs), Math.max.apply(null, ys) - Math.min.apply(null, ys));
+  }
+  function near(a, b) { return Math.abs(a[0] - b[0]) <= SLIVER_EPS && Math.abs(a[1] - b[1]) <= SLIVER_EPS; }
+  function rigidMove(s, m, P) {
+    var lock = function (pt, v) { return P.frameLock && pt ? lockToFrame(pt, v, P) : v; };
+    s.mv = { end: lock(s.end, m), r: 0 };
+    if (s.c1) s.mv.c1 = lock(s.c1, m);
+    if (s.c2) s.mv.c2 = lock(s.c2, m);
+    s.mvFree = { end: m, c1: s.c1 ? m : undefined, c2: s.c2 ? m : undefined, r: 0 };
+    s.sliver = true;
+  }
+  function moveVertex(sPrev, sNext, m, P) {
+    // the vertex between sPrev (its end) and sNext (its start) moves by m; handles keep their own offset
+    var lock = function (pt, v) { return P.frameLock && pt ? lockToFrame(pt, v, P) : v; };
+    [['mv', true], ['mvFree', false]].forEach(function (kk) {
+      var k = kk[0], locked = kk[1];
+      if (sPrev && sPrev[k]) {
+        var old = sPrev[k].end;
+        if (sPrev[k].c2 && old) sPrev[k].c2 = [sPrev[k].c2[0] - old[0] + m[0], sPrev[k].c2[1] - old[1] + m[1]];
+        sPrev[k].end = locked ? lock(sPrev.end, m) : m;
+      }
+      if (sNext && sNext[k] && sNext[k].c1 && sPrev && sPrev[k]) {
+        var o = sNext.__m0 || m;
+        sNext[k].c1 = [sNext[k].c1[0] - o[0] + m[0], sNext[k].c1[1] - o[1] + m[1]];
+      }
+    });
+  }
+  function markSlivers(prepared) {
+    var P = prepared.params, contours = [];
+    prepared.paths.forEach(function (p) { p.contours.forEach(function (c) { contours.push(c); }); });
+    var tiny = function (segs) { var pts = runPoints(segs); return extentOf(pts) <= P.sliverMaxExtent && Math.abs(polyArea(pts)) <= P.sliverMaxArea; };
+    contours.forEach(function (c) {
+      var segs = c.segs, n = segs.length, drawn = segs.filter(function (s) { return s.kind !== 'M' && !(s.kind === 'Z' && same(s.p0, s.end)); }).length;
+      for (var i = 1; i < n; i++) {
+        for (var j = i; j < n && j < i + 6; j++) {
+          if (segs[j].kind === 'Z' || segs[j].kind === 'M') break;
+          var run = segs.slice(i, j + 1);
+          if (extentOf(runPoints(run)) > P.sliverMaxExtent) break;
+          if (run.length >= drawn - 1 || !near(segs[j].end, segs[i].p0) || !tiny(run)) continue;
+          // the vertex as if the run were absent: incoming tangent of the segment before, outgoing of the one after
+          var before = segs[i - 1], after = segs[j + 1];
+          var a = before && before.kind !== 'M' ? endTangent(before) : null, b = after && after.kind !== 'Z' ? startTangent(after) : null;
+          var na = a ? normal(a, c.sgn) : null, nb = b ? normal(b, c.sgn) : null, m;
+          if (!na && !nb) m = [0, 0];
+          else if (!na) m = nb; else if (!nb) m = na;
+          else {
+            var dot = na[0] * nb[0] + na[1] * nb[1];
+            m = dot < -0.999 ? nb : [(na[0] + nb[0]) / (1 + dot), (na[1] + nb[1]) / (1 + dot)];
+            var l = len(m); if (l > P.miterCap) m = [m[0] / l * P.miterCap, m[1] / l * P.miterCap];
+          }
+          m = scale(m, c.factor);
+          if (after) after.__m0 = (segs[j].mvFree || segs[j].mv).end;
+          moveVertex(before, after, m, P);
+          if (after) delete after.__m0;
+          if (i === 1) {
+            // the run starts the contour: the closing segment ends on the same vertex
+            c.startMove = m;
+            var last = null;
+            for (var q = n - 1; q > j; q--) if (segs[q].kind !== 'Z') { last = segs[q]; break; }
+            if (last && near(last.end, segs[i].p0)) moveVertex(last, null, m, P);
+            segs.forEach(function (z) { if (z.kind === 'Z') { z.mv = { end: m }; z.mvFree = { end: m }; } });
+          }
+          run.forEach(function (s) { rigidMove(s, m, P); });
+          i = j;
+          break;
+        }
+      }
+    });
+    // a whole contour that is a sliver hangs on the nearest vertex of another contour (or stays)
+    contours.forEach(function (c) {
+      if (c.segs.length < 2 || !tiny(c.segs.slice(1))) return;
+      var at = c.segs[0].end, m = [0, 0];
+      contours.forEach(function (o) {
+        if (o === c) return;
+        o.segs.forEach(function (s) { if (!s.sliver && s.mv && near(s.end, at)) m = (s.mvFree || s.mv).end; });
+      });
+      c.segs.forEach(function (s) { rigidMove(s, m, P); });
+      c.startMove = m;
+    });
+  }
+
 
   // GR6: a point on the frame keeps its outward coordinate for a heavier
   // weight (delta > 0). The move vector is per unit delta, so the outward
