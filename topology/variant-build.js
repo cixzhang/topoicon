@@ -12,9 +12,10 @@
  * opts.params: set-level weight-modulation parameters (TopoModulate.PARAMS).
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./modulate.js'));
-  else root.TopoVariant = factory(root.TopoModulate);
-}(typeof self !== 'undefined' ? self : this, function (M) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./modulate.js'), require('./point-delta.js'));
+  } else root.TopoVariant = factory(root.TopoModulate, root.TopoPointDelta);
+}(typeof self !== 'undefined' ? self : this, function (M, PD) {
   'use strict';
 
   // Morph registry: name -> (paths, params, setParams) -> paths.
@@ -52,6 +53,7 @@
       if (!fn) throw new Error('unknown morph: ' + m[0]);
       out = fn(out, m[1] || {}, o.params);
     });
+    if (v && v.delta) return { paths: PD.decode(v.delta, out, src), source: 'delta' };
     return { paths: out, source: v ? 'generated' : 'generated-default' };
   }
 

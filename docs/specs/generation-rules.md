@@ -517,6 +517,17 @@ Cindy (11/30): "the surface width between an outer edge and a hole edge is the s
 - **Format v5** (`encode_v3.py`, `v3-decoder.js`): a variant record may carry a morph list `[[name, {param: value}]]` (names in the string table, values × 1000) and a point delta, instead of a path. This is the condensed form of `{base, variants: {v: {morphs, deltas, base?}}}`: the base is the base style's anchor, a style anchor derives from the base, other variants derive from their style's anchor, and the set default morphs need no record at all.
 - **Measured** on the production library (50 glyphs × outline/filled × 300–700, 400 cells), scanline gate: offset generator 102 generated; modulation with the set default only 112; with per-variant parameters 168 (42%). Remaining misses are mostly drawings that move or resize parts at a weight, not only the stroke: 0.90–0.97 overlap for most.
 
+#### GR17 point deltas (GR1 tier 2)
+
+A drawn master that misses the gate ships as residuals against its morph output (`topology/point-delta.js`), when that is under 80% of the full path's bytes; else the drawing ships. A style anchor other than the base style (the filled anchor) ships as a delta on the base anchor under the same rule.
+
+- **Correspondence is geometric**, not by command letter: each on-curve point of the master is matched to the nearest on-curve point of the prediction in order (dynamic programming, gaps allowed). The production drawings switch a corner between a cubic and an arc, or add a point, between weights in 300 of 400 cells, so letter alignment (the measured-and-rejected experiment above) could not share their structure.
+- **Prediction:** an endpoint comes from its matched point; control points and arc parameters come from the matched prediction segment converted to the master's command (cubic ↔ arc ↔ line); the previous endpoint's residual is added to the next prediction (neighbouring points drift together). Each path picks its best candidate: a morph-output path, an unmodulated source path (a part that does not change with weight costs one byte), or none.
+- **Stream:** per path a candidate index (or a 1-byte copy flag), the fill rule, the master's decimals, a letter edit script against the prediction's letters, then per segment a header (match + a bit per non-zero residual) and the non-zero residuals on the master's own decimal grid.
+- **Exact:** decoding gives the same command tokens and values as the drawing. A master spelled in a way the decoder cannot rebuild (an explicit repeated letter) is refused at encode time and ships drawn. The packager decodes every delta with the runtime decoder before it ships.
+- **Per glyph:** a glyph keeps its deltas only when together they shrink its gzip slice (gzip already shares repeated numbers between a glyph's drawings).
+- **Tolerance** (`--delta-tolerance`, default 0 = exact): residuals smaller than *t* steps of the master's last decimal are left out. A lossy delta must then pass the gate (≥ 0.97, same parts) like a generated variant.
+
 ## Iconographic roles (rules in designer vocabulary)
 
 `topology/roles.js` names the topology's features in the vocabulary of `docs/glossary.md`, so rules, flags and reviews use the words designers use. The demo overlays them ("Show roles").

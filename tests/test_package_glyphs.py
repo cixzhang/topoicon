@@ -1,5 +1,5 @@
 """Generate-or-draw packaging (GR1 refined). Run: python3 -m unittest discover tests"""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, re, subprocess, sys, tempfile, unittest
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.join(ROOT, "src")); sys.path.insert(0, os.path.join(ROOT, "topology"))
 import encode_v3 as E3  # noqa: E402
@@ -29,6 +29,7 @@ class PackageTest(unittest.TestCase):
         model = E3.parse_model(open(os.path.join(out, "model.bin"), "rb").read())
         man = json.load(open(os.path.join(FIX, "manifest.json")))
         files = {(n, m["style"], m["weight"]): os.path.join(ROOT, m["file"]) for n, L in man["icons"].items() for m in L}
+        deltas = []
         for r in records:
             variants = model["icons"][r["icon"]]["variants"]
             key = r["style"] if r["weight"] == 500 else f'{r["style"]}@{r["weight"]}'
@@ -36,10 +37,26 @@ class PackageTest(unittest.TestCase):
                 self.assertGreaterEqual(r["score"], glyph_score.GENERATE_THRESHOLD, r)
                 self.assertFalse(r.get("structure"), "a generated variant keeps the master's features")
                 self.assertFalse((variants.get(key) or {}).get("exact"), "a generated variant ships no path")
+            elif r["source"] == "delta" or r.get("stored") == "delta":
+                self.assertFalse(variants[key].get("exact"), "a delta variant ships no path")
+                self.assertLess(r["delta_bytes"], 0.8 * r["full_bytes"], r)
+                deltas.append(r)
             else:
                 src = E3.source_paths(files[(r["icon"], r["style"], r["weight"])])
                 self.assertEqual([values(p["d"]) for p in variants[key]["exact"]], [values(p["d"]) for p in src], r)
         self.assertEqual(summary["variants"], len(records))
+        # a delta decodes to the drawn master exactly (same commands and values)
+        self.assertTrue(deltas, "the fixture has delta variants")
+        req = os.path.join(out, "req-delta.json")
+        json.dump([{k: r[k] for k in ("icon", "style", "weight", "size")} for r in deltas], open(req, "w"))
+        built = json.loads(subprocess.run(["node", os.path.join(ROOT, "scripts", "materialize.js"),
+                                           os.path.join(out, "model.bin"), req],
+                                          capture_output=True, text=True, check=True, cwd=ROOT).stdout)
+        for r in deltas:
+            b = built["|".join(str(r[k]) for k in ("icon", "style", "weight", "size"))]
+            got = re.findall(r'\sd="([^"]+)"', b["svg"])
+            src = E3.source_paths(files[(r["icon"], r["style"], r["weight"])])
+            self.assertEqual([values(d) for d in got], [values(p["d"]) for p in src], r)
 
     def test_generated_variants_rebuild_from_the_model_and_pass_the_gate(self):
         """GR17: the runtime builds each generated variant from model.bin alone

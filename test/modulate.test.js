@@ -6,6 +6,7 @@ const path = require('node:path');
 
 const TOPO = path.join(__dirname, '..', 'topology');
 const M = require(path.join(TOPO, 'modulate.js'));
+const PD = require(path.join(TOPO, 'point-delta.js'));
 const TV = require(path.join(TOPO, 'variant-build.js'));
 
 const RING = [{ rule: 'nonzero', d: 'M4 4H20V20H4Z M8 8V16H16V8Z' }];
@@ -70,16 +71,61 @@ test('prepare once, apply many: same result as weight()', () => {
   for (const d of [-0.3, 0.2]) assert.deepEqual(M.apply(prep, d), M.weight(CUBIC_DISC, d));
 });
 
-test('materialize: drawn path, set-default morph, per-variant morph, and the style anchor chain', () => {
+test('point delta: decodes to the drawn master exactly, and a near master costs little', () => {
+  const master = [{ rule: 'nonzero', d: 'M12 4.9c3.4 0 6.1 2.75 6.1 6.1s-2.7 6.15-6.1 6.15S5.9 14.4 5.9 11 8.6 4.9 12 4.9z' }];
+  const pred = M.weight(CUBIC_DISC, 0.12);
+  const bytes = PD.encode(master, pred, CUBIC_DISC);
+  assert.ok(bytes);
+  const back = PD.decode(bytes, pred, CUBIC_DISC);
+  assert.equal(back[0].rule, 'nonzero');
+  assert.deepEqual(PD.exactTokens(back[0].d).tokens, PD.exactTokens(master[0].d).tokens, 'same command tokens and values');
+  assert.ok(bytes.length < 0.8 * PD.fullBytes(master), `${bytes.length} vs ${PD.fullBytes(master)}`);
+});
+
+test('point delta: different spelling (arc vs cubic) and a re-ordered path still decode exactly', () => {
+  const a = [{ rule: 'nonzero', d: 'M2 2H8V8H2Z' }, { rule: 'evenodd', d: 'M12 6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6 2.69-6 6-6z' }];
+  const m = [{ rule: 'evenodd', d: 'M12 5.88a6.12 6.12 0 1 1 0 12.24A6.12 6.12 0 0 1 12 5.88z' }, { rule: 'nonzero', d: 'M2 2h6v6H2z' }];
+  const pred = M.weight(a, 0.12);
+  const back = PD.decode(PD.encode(m, pred, a), pred, a);
+  assert.deepEqual(back.map((p) => p.rule), ['evenodd', 'nonzero']);
+  assert.deepEqual(back.map((p) => nums(p.d)), m.map((p) => nums(p.d)));
+  assert.deepEqual(back.map((p) => PD.exactTokens(p.d).tokens), m.map((p) => PD.exactTokens(p.d).tokens));
+});
+
+test('point delta with a tolerance stays within it', () => {
+  const master = [{ rule: 'nonzero', d: 'M12 4.91c3.4 0 6.11 2.75 6.11 6.1s-2.71 6.15-6.11 6.15S5.89 14.4 5.89 11 8.6 4.91 12 4.91z' }];
+  const pred = M.weight(CUBIC_DISC, 0.12);
+  const exact = PD.encode(master, pred, CUBIC_DISC), lossy = PD.encode(master, pred, CUBIC_DISC, 2);
+  assert.ok(lossy.length <= exact.length);
+  const back = nums(PD.decode(lossy, pred, CUBIC_DISC)[0].d), src = nums(master[0].d);
+  assert.equal(back.length, src.length);
+  // relative numbers accumulate, so compare absolute endpoints through the exact decoder
+  const abs = (d) => PD.segmentsOf(PD.exactTokens(d).tokens).flatMap((s) => s.abs);
+  const e = abs(PD.decode(lossy, pred, CUBIC_DISC)[0].d), f = abs(master[0].d);
+  e.forEach((v, i) => assert.ok(Math.abs(v - f[i]) <= 20, `${v} vs ${f[i]}`));
+});
+
+test('materialize: drawn path, set-default morph, per-variant morph, delta, and the style anchor chain', () => {
+  const master600 = [{ rule: 'nonzero', d: 'M12 5.8c3.4 0 6.2 2.8 6.2 6.2s-2.8 6.2-6.2 6.2-6.2-2.8-6.2-6.2 2.8-6.2 6.2-6.2z' }];
+  const pred600 = M.weight(CUBIC_DISC, 0.125);
   const icon = { variants: {
     outline: { exact: CUBIC_DISC },
     'outline@300': { exact: RING },
     'outline@700': { morphs: [['weight', { delta: 0.2 }]] },
-    filled: { exact: DISC },
+    'outline@600': { morphs: [['weight', { delta: 0.125 }]], delta: PD.encode(master600, pred600, CUBIC_DISC) },
   } };
   assert.equal(TV.materialize(icon, { style: 'outline', weight: 300 }).source, 'drawn');
   assert.deepEqual(TV.materialize(icon, { style: 'outline', weight: 400 }).paths, M.weight(CUBIC_DISC, M.deltaForWeight(400)));
   assert.deepEqual(TV.materialize(icon, { style: 'outline', weight: 700 }).paths, M.weight(CUBIC_DISC, 0.2));
-  assert.deepEqual(TV.materialize(icon, { style: 'filled', weight: 600 }).paths, M.weight(DISC, M.deltaForWeight(600)));
-  assert.equal(TV.materialize(icon, { style: 'filled', weight: 600 }).source, 'generated-default');
+  const d600 = TV.materialize(icon, { style: 'outline', weight: 600 });
+  assert.equal(d600.source, 'delta');
+  assert.deepEqual(nums(d600.paths[0].d), nums(master600[0].d));
+  // a filled anchor stored as a delta on the base (outline) anchor
+  const filled = [{ rule: 'nonzero', d: 'M12 6c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6 2.69-6 6-6zm0 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4z' }];
+  assert.equal(PD.encode([{ rule: 'nonzero', d: 'M0 0L1 1L2 0z' }], CUBIC_DISC, []), null, 'a spelling the decoder cannot rebuild ships drawn');
+  icon.variants.filled = { delta: PD.encode(filled, CUBIC_DISC, []) };
+  const f = TV.materialize(icon, { style: 'filled', weight: 500 });
+  assert.deepEqual(nums(f.paths[0].d), nums(filled[0].d));
+  const f700 = TV.materialize(icon, { style: 'filled', weight: 700 });
+  assert.deepEqual(f700.paths, M.weight(f.paths, M.deltaForWeight(700)));
 });

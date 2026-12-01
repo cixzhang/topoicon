@@ -1,4 +1,4 @@
-{"comment": "Delta-coding fixture: an authored ring at three weights (and a re-spelled 600).",
+{"comment": "Delta-coding fixture: an authored ring at three weights (and a re-spelled 600); a flower whose 700 is drawn 0.6u to the right (misses the gate; ships as a point delta) and a filled anchor equal to the outline one.",
  "anchor_weight": 500, "topology": "anchors",
  "icons": {"ring": [
   {"style": "outline", "weight": 500, "size": 24, "file": "test/fixtures/delta/ring-500.svg"},
@@ -7,4 +7,8 @@
   "ring-respelled": [
   {"style": "outline", "weight": 500, "size": 24, "file": "test/fixtures/delta/ring-500.svg"},
   {"style": "outline", "weight": 600, "size": 24, "file": "test/fixtures/delta/ring-600-respelled.svg"},
-  {"style": "outline", "weight": 700, "size": 24, "file": "test/fixtures/delta/ring-700.svg"}]}}
+  {"style": "outline", "weight": 700, "size": 24, "file": "test/fixtures/delta/ring-700.svg"}],
+  "flower-moved": [
+  {"style": "outline", "weight": 500, "size": 24, "file": "test/fixtures/delta/flower-500.svg"},
+  {"style": "outline", "weight": 700, "size": 24, "file": "test/fixtures/delta/flower-700-moved.svg"},
+  {"style": "filled", "weight": 500, "size": 24, "file": "test/fixtures/delta/flower-500.svg"}]}}
