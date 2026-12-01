@@ -167,6 +167,78 @@ def fit_modulated(cells, pool, threshold, params=None, passes=None):
     return out
 
 
+def _glyph_gz(man, entries, name):
+    """gzip bytes of one glyph's entries encoded alone (no topology)."""
+    import contextlib, io
+    from argparse import Namespace
+    with tempfile.TemporaryDirectory() as d:
+        json.dump(dict(man, topology="none", icons={name: entries}), open(d + "/m.json", "w"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            E3.encode_masters(Namespace(masters=d + "/m.json", quant=10, out=d + "/o.bin"))
+        return gz(d + "/o.bin")
+
+
+def add_deltas(man, keep, records, pending, is_anchor, a, params, base_style="outline"):
+    """GR1 tier 2 (GR17): a variant that misses the gate ships as a point
+    delta on its morph output when that is < 80% of the drawn path's bytes;
+    a style anchor other than the base style (filled) ships as a delta on
+    the base anchor under the same rule. A glyph keeps its deltas only when
+    together they shrink its gzip slice. The runtime decodes it exactly
+    (tolerance 0), or within the tolerance, which then must pass the gate."""
+    jobs, where = [], {}
+    anchors = {n: {m["style"]: m for m in L if is_anchor(m)} for n, L in man["icons"].items()}
+    for n, m, rec, morphs in pending:
+        src = anchors[n].get(m["style"])
+        if not src:
+            continue
+        k = "|".join(str(x) for x in (n, m["style"], m["weight"], m["size"]))
+        jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": E3.source_paths(src["file"]),
+                     "morphs": morphs, "tolerance": a.delta_tolerance})
+        where[k] = (n, m, rec, morphs)
+    for n, by in anchors.items():
+        if base_style in by:
+            for style, m in by.items():
+                if style == base_style:
+                    continue
+                k = "|".join(str(x) for x in (n, style, m["weight"], m["size"]))
+                jobs.append({"key": k, "master": E3.source_paths(m["file"]), "source": E3.source_paths(by[base_style]["file"]),
+                             "morphs": [], "tolerance": a.delta_tolerance})
+                where[k] = (n, m, next(r for r in records if r["icon"] == n and r["style"] == style and r["source"] == "anchor"), None)
+    if not jobs:
+        return
+    r = subprocess.run(["node", os.path.join(ROOT, "scripts", "encode-deltas.js")],
+                       input=json.dumps({"params": params, "jobs": jobs}), capture_output=True, text=True, check=True, cwd=ROOT)
+    res = json.loads(r.stdout)
+    accepted = {}
+    for k, (n, m, rec, morphs) in where.items():
+        d = res.get(k) or {}
+        if "hex" not in d or d["bytes"] >= 0.8 * d["fullBytes"]:
+            continue
+        if a.delta_tolerance:
+            master_svg = open(m["file"]).read()
+            if glyph_score.iou(d["svg"], master_svg) < a.threshold or \
+                    not glyph_score.structure_matches(glyph_score.compare_features(master_svg, d["svg"])):
+                continue
+        entry = {"style": m["style"], "weight": m["weight"], "size": m["size"], "delta": d["hex"]}
+        if morphs:
+            entry["morphs"] = morphs
+        accepted.setdefault(n, []).append((m, entry, rec, morphs, d))
+    # Keep a glyph's deltas only when together they shrink its gzip slice:
+    # gzip already shares repeated numbers between a glyph's drawings, so
+    # deltas under 80% of the raw bytes can still cost more after compression.
+    for n, items in accepted.items():
+        trial = list(keep[n])
+        for m, entry, rec, morphs, d in items:
+            trial = [entry if e is m else e for e in trial]
+        if _glyph_gz(man, trial, n) >= _glyph_gz(man, keep[n], n):
+            continue
+        keep[n] = trial
+        for m, entry, rec, morphs, d in items:
+            if morphs:
+                rec.update(source="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
+            else:
+                rec.update(stored="delta", delta_bytes=d["bytes"], full_bytes=d["fullBytes"])
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -174,6 +246,10 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--threshold", type=float, default=glyph_score.GENERATE_THRESHOLD)
     ap.add_argument("--generator", choices=("modulate", "offset"), default="modulate")
+    ap.add_argument("--deltas", choices=("on", "off"), default="on",
+                    help="GR1 tier 2: store a variant that misses the gate as a point delta when it is < 80%% of the drawn path's bytes")
+    ap.add_argument("--delta-tolerance", type=int, default=0,
+                    help="largest residual left out, in steps of the master's last decimal (0 = exact)")
     ap.add_argument("--workers", type=int, default=int(os.environ.get("TOPO_WORKERS", min(4, os.cpu_count() or 1))))
     a = ap.parse_args()
     man = json.load(open(a.masters))
@@ -218,7 +294,7 @@ def main():
         rendered = json.loads(subprocess.run(["node", os.path.join(ROOT, "scripts", "render-variants.js"), anchors_bin, rp],
                                              capture_output=True, text=True, check=True, cwd=ROOT).stdout)
         os.unlink(rp)
-    records, keep = [], {}
+    records, keep, pending = [], {}, []
     for n, L in man["icons"].items():
         keep[n] = []
         for m in L:
@@ -279,7 +355,11 @@ def main():
                     rec["source"] = "drawn"
                 rec["reason"] = "overlap" if score < a.threshold else ("structure" if not structure else "containment")
                 keep[n].append(m)
+                if modulate and best_d is not None:
+                    pending.append((n, m, rec, [["weight", dict(placement, delta=best_d)]]))
             records.append(rec)
+    if modulate and a.deltas == "on":
+        add_deltas(man, keep, records, pending, is_anchor, a, params)
     package = dict(man, icons=keep)
     if modulate:
         package["topology"] = "none"
@@ -296,6 +376,8 @@ def main():
                "generated_set_default": sum(1 for r in records if r.get("params") == "set default"),
                "drawn": sum(1 for r in records if r["source"] == "drawn"),
                "delta": sum(1 for r in records if r["source"] == "delta"),
+               "anchors_as_delta": sum(1 for r in records if r.get("stored") == "delta"),
+               "delta_tolerance": a.delta_tolerance,
                "dropped_by_structure_only": sum(1 for r in records if r.get("reason") == "structure"),
                "anchors": sum(1 for r in records if r["source"] == "anchor"),
                "gz_all_masters_exact": gz(full_bin), "gz_all_masters_exact_no_topology": gz(bare_bin),
