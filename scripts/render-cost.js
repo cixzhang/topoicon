@@ -243,10 +243,11 @@ async function main() {
   const proc = spawn(chrome, [...extra, '--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`,
     '--user-data-dir=' + path.join(ROOT, 'dist', 'chrome-profile'), 'about:blank'], {stdio: 'ignore'});
   let ws;
-  for (let i = 0; i < 50 && !ws; i++) {
+  for (let i = 0; i < 150 && !ws; i++) {                  // up to 30 s: CI runners start Chrome slowly
     await new Promise(r => setTimeout(r, 200));
     try { const t = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); const p = t.find(x => x.type === 'page'); if (p) ws = p.webSocketDebuggerUrl; } catch { /* starting */ }
   }
+  if (!ws) { proc.kill(); console.error(`Chrome (${chrome}) did not open a debugging port in 30 s`); process.exit(2); }
   const sock = new WebSocket(ws);
   await new Promise(r => sock.addEventListener('open', r));
   let id = 0; const pending = {};
