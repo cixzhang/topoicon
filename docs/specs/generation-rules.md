@@ -540,7 +540,7 @@ A **parameter vector** names the variant: style, weight, roundness, size, value 
 
 ### The generate-or-draw rule (GR1 refined)
 
-- **Score:** the overlap (intersection over union of the filled outlines) between the generated variant and its drawn master.
+- **Score:** the overlap (intersection over union of the filled outlines) between the generated variant and its drawn master. `glyph_score.iou` measures it by scanlines (rows 0.02u apart, exact lengths within a row, each `<path>` filled with its own fill rule). It does not use boolean path operations: on two nearly identical outlines with coincident edges they returned an intersection larger than the union without an error, so a 0.91 variant scored 1.0 (and passed) and a 1.0 variant scored 0.77. On the 50-glyph production library this removed 6 false passes from the offset generator (108 → 102 generated).
 - **Rule:** with a score ≥ `GENERATE_THRESHOLD` (0.97), the variant ships as parameters only and is generated from the base. Below that, the drawn master ships exactly (GR1: same commands and values).
 - **Build manifest:** one record per variant, `{icon, style, weight, size, source: "generated" | "drawn", score}`. Reviewers use it to see which variants a designer still owns. The packager writes it on every build.
 - **Structure gate:** pixel overlap hides lost detail (a closed knockout shows only as extra ink), so a variant must also keep its master's feature structure. `glyph_score.compare_features` matches bodies, holes (counters, knockouts) and dots of the same nesting depth by nearest centroid. It reports features that are missing, extra, merged or split. A variant ships generated only if overlap ≥ the threshold AND nothing is reported.
