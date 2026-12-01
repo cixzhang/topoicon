@@ -20,10 +20,15 @@ gzip -9 bytes of:
 and each one divided by svg_default. A slice is the glyph encoded alone
 with topology/encode_v3.py, so it carries one model header (a few bytes).
 Shared code (renderer, decoder, cache) is reported once, as `code`.
+
+`set` gives full-gamut bytes for the whole set (every variant): SVG files
+(sum of per-file gzip), one SVG bundle, an SVG sprite, an icon font
+(WOFF2, needs fontTools), the topoicon package (model.bin), and the
+anchors with and without topology; `with_code` adds the shared code.
 `--masters` is the manifest package-glyphs read; `--package` is its output
 directory (manifest.json says which variants are generated).
 """
-import argparse, contextlib, gzip, io, json, os, statistics, sys, tempfile
+import argparse, contextlib, gzip, io, json, os, sys, tempfile
 from argparse import Namespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -69,6 +74,71 @@ def without_topology(model, keep=None):
     return gz(E3.serialize_model(dict(model, loops=[], icons=icons)))
 
 
+def svg_inner(text):
+    import re
+    t = re.sub(r"<defs>.*?</defs>", "", text, flags=re.S)
+    m = re.search(r"<svg([^>]*)>(.*)</svg>", t, re.S)
+    return m.group(1), m.group(2).strip()
+
+
+def sprite(files):
+    """One SVG sprite: every file as a <symbol> (how a page ships a set in one asset)."""
+    out = ['<svg xmlns="http://www.w3.org/2000/svg" style="display:none">']
+    for f in files:
+        _attrs, inner = svg_inner(open(f).read())
+        out.append(f'<symbol id="{os.path.basename(f)[:-4]}" viewBox="0 0 24 24">{inner}</symbol>')
+    out.append("</svg>")
+    return "".join(out).encode()
+
+
+def font_woff2(files):
+    """WOFF2 bytes of an icon font with one glyph per file (None without fontTools)."""
+    try:
+        import re
+        from fontTools.fontBuilder import FontBuilder
+        from fontTools.pens.ttGlyphPen import TTGlyphPen
+        from fontTools.pens.cu2quPen import Cu2QuPen
+        from fontTools.pens.transformPen import TransformPen
+        from fontTools.svgLib.path import parse_path
+    except ImportError:
+        return None
+    names = [".notdef"] + [f"g{i}" for i in range(len(files))]
+    glyphs = {".notdef": TTGlyphPen(None).glyph()}
+    for i, f in enumerate(files):
+        pen = TTGlyphPen(None)
+        tp = TransformPen(Cu2QuPen(pen, 1.0, reverse_direction=True), (1000 / 24, 0, 0, -1000 / 24, 0, 800))
+        for m in re.finditer(r'\sd="([^"]+)"', open(f).read()):
+            parse_path(m.group(1), tp)
+        glyphs[f"g{i}"] = pen.glyph()
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder(names)
+    fb.setupCharacterMap({0xE000 + i: n for i, n in enumerate(names[1:])})
+    fb.setupGlyf(glyphs)
+    fb.setupHorizontalMetrics({n: (1000, 0) for n in names})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupNameTable({"familyName": "GlyphBytesProbe", "styleName": "Regular"})
+    fb.setupOS2()
+    fb.setupPost()
+    fb.font.flavor = "woff2"
+    b = io.BytesIO()
+    fb.font.save(b)
+    return len(b.getvalue())
+
+
+def set_totals(man, files, package_dir, anchors_entries):
+    """Full-gamut bytes for the whole set, every variant, each way of shipping it."""
+    pkg_bin = os.path.join(package_dir, "model.bin")
+    anchors, model = encode(man, anchors_entries)
+    out = {"svg_files": sum(gz(open(f, "rb").read()) for f in files),
+           "svg_bundle": gz(b"".join(open(f, "rb").read() for f in files)),
+           "svg_sprite": gz(sprite(files)),
+           "icon_font_woff2": font_woff2(files),
+           "topoicon_package": gz(open(pkg_bin, "rb").read()) if os.path.exists(pkg_bin) else None,
+           "topoicon_anchors": anchors,
+           "topoicon_anchors_exact": without_topology(model)}
+    return out
+
+
 def ratio(x, d):
     return round(x / d, 3) if d else None
 
@@ -106,6 +176,10 @@ def main():
         row["ratio"] = {k: ratio(v, svg_default) for k, v in row["gz"].items() if k != "svg_default"}
         glyphs.append(row)
     code = {p: gz(open(os.path.join(ROOT, p), "rb").read()) for p in CODE if os.path.exists(os.path.join(ROOT, p))}
+    all_files = [m["file"] for _n, entries in sorted(man["icons"].items()) for m in entries]
+    totals = set_totals(man, all_files, a.package,
+                        {n: [m for m in L if is_anchor(m)] for n, L in man["icons"].items()})
+    one_svg = sum(g["gz"]["svg_default"] for g in glyphs)
     summary = {}
     for k in ("svg_all", "package", "anchors", "anchors_exact", "base"):
         rs = sorted(g["ratio"][k] for g in glyphs)
@@ -113,13 +187,17 @@ def main():
                       "total_gz": sum(g["gz"][k] for g in glyphs)}
     summary["svg_default_total_gz"] = sum(g["gz"]["svg_default"] for g in glyphs)
     worst = sorted(glyphs, key=lambda g: -g["ratio"]["package"])[:10]
-    report = {"glyphs": len(glyphs), "summary": summary, "code_gz": code, "code_gz_total": sum(code.values()),
+    code_total = sum(code.values())
+    report = {"glyphs": len(glyphs), "summary": summary, "code_gz": code, "code_gz_total": code_total,
+              "set": {"variants": len(all_files), "one_default_svg_per_glyph": one_svg, "bytes": totals,
+                      "with_code": {k: v + code_total for k, v in totals.items()
+                                    if k.startswith("topoicon") and v is not None}},
               "worst_package": [{"icon": g["icon"], "ratio": g["ratio"]["package"], "shipped_drawn": g["shipped_drawn"],
                                  "reasons": g["reasons"]} for g in worst],
               "per_glyph": glyphs}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     json.dump(report, open(a.out, "w"), indent=1)
-    print(json.dumps({k: report[k] for k in ("glyphs", "summary", "code_gz_total", "worst_package")}, indent=1))
+    print(json.dumps({k: report[k] for k in ("glyphs", "summary", "code_gz_total", "set", "worst_package")}, indent=1))
 
 
 if __name__ == "__main__":

@@ -104,6 +104,33 @@ test('a cancelled warm builds nothing more', async () => {
   assert.equal(cache.stats().size, 1);
 });
 
+test('resampling with a precomputed length table gives bit-identical points', () => {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let t = 0; t < 500; t++) {
+    const poly = []; const n = 3 + Math.floor(rnd() * 60);
+    for (let i = 0; i < n; i++) poly.push([rnd() * 24, rnd() * 24]);
+    const lens = poly.map((a, i) => { const b = poly[(i + 1) % n]; return Math.hypot(b[0] - a[0], b[1] - a[1]); });
+    const total = lens.reduce((a, b) => a + b, 0);
+    for (let k = 0; k < 20; k++) {
+      const s = (rnd() * 3 - 1) * total;
+      const a = V3._pointOnPoly(poly, s), b = V3._pointOnPoly(poly, s, lens, total);
+      assert.ok(Object.is(a[0], b[0]) && Object.is(a[1], b[1]), JSON.stringify({poly, s}));
+    }
+  }
+});
+
+test('decoded loops are unchanged by decoder speedups (every 5th Lucide icon)', () => {
+  // Golden hash of the decoder output, recorded with the decoder before the
+  // resampling speedup. A deliberate change to decoded geometry updates it.
+  const crypto = require('node:crypto');
+  const m = V3.decodeModel(V3.parse(bytes), {lazy: true});
+  const names = Object.keys(m.icons).filter((_, i) => i % 5 === 0);
+  const h = crypto.createHash('sha256');
+  for (const n of names) h.update(n + JSON.stringify(m.icons[n]));
+  assert.equal(h.digest('hex'), '7f936efebeb9b3dc179600fc4e35da4a7226ab6475ae684a856b74cfb42a5a64');
+});
+
 test('the first-crossing sweep finds the same pair as scanning every pair in order', () => {
   let seed = 5;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
