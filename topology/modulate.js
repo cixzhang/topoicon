@@ -348,7 +348,7 @@
         // vertex k = start of drawable k; vertex draw.length = end of the last
         var moves = [];
         for (var k = 0; k <= draw.length; k++) {
-          if (k === draw.length) moves.push(closed ? moves[0] : vertexMove(tin(k), null));
+          if (k === draw.length) moves.push(closed && moves.length ? moves[0] : vertexMove(tin(k), null));   // a lone move draws nothing
           else moves.push(vertexMove(tin(k), tout(k)));
         }
         c.startMove = moves[0];

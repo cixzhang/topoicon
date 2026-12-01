@@ -188,6 +188,16 @@ The outer silhouette moves by `silhouette` × delta, and `silhouette` = 1: the d
 - **Flags:** a hole that disappears; a filled master that differs from
   the generated fill (the rule may be missing a case).
 
+#### GR8 fill morph with a per-glyph strategy (GR17 packages)
+
+Cindy (11/30): derive the fill rules from real icons; the fill transform takes a per-glyph strategy; derived rules supply the default and a glyph can override it.
+
+- **Morph:** `fill` (`topology/fill-morph.js`) builds the filled anchor from the outline anchor. Strategy `{mask}`: bit *i* = the hole with contour id *i* is filled (its contour is removed; only its move stays). A part inside a filled hole becomes a knockout cut out of the new solid (the path is written even-odd). Kept contours keep their commands and numbers, so a filled master that misses the gate is coded as a point delta against the fill output.
+- **Default rule** (parameters `fillMinWidth` 1.6u, `fillMinArea` 0): fill holes whose average width (2 × area ÷ perimeter) is at least 1.6u; thinner holes are knockout lines and stay open.
+- **Derived from the production set** (50 outline/filled pairs): 22 filled masters equal their outline. In the 28 that differ, the drawings fill 17 of the 39 outline holes solid, fill 6 and turn the part inside into a knockout, keep 16 (11 unchanged, 5 resized), and add 24 knockouts the outline does not have (detail drawn as a cut). The default rule decides 24 of the 39 holes as the drawings do.
+- **Packager:** for each filled anchor, the default strategy is tried first (ships no strategy), then every subset of the first 6 holes (ships its mask); a strategy that passes the gate replaces the drawn anchor. Else the best strategy's output is the prediction for a point delta, else the drawing ships.
+- **Measured** (production set): 29 of 50 filled anchors are built by the fill morph (21 by the default rule; 8 need the per-glyph override "fill nothing", all glyphs whose filled master equals the outline), 15 ship as point deltas, 6 as drawings. The 21 that miss add knockouts or redraw details; no per-glyph hole subset reaches 0.97 for them.
+
 ### GR9 — Size by scale and fitting
 
 - **Intent / impact:** small sizes come from the 24px drawing; designers

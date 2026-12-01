@@ -11,6 +11,9 @@ let input = '';
 process.stdin.on('data', (c) => { input += c; });
 process.stdin.on('end', () => {
   const req = JSON.parse(input);
+  const mine = {};
+  for (const k of Object.keys(req.params || {})) if (M.PARAMS[k]) mine[k] = req.params[k];   // the set table also holds other morphs' names
+  req.params = mine;
   const params = M.resolveParams(req.params);
   const out = {};
   for (const job of req.jobs) {
