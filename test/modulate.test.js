@@ -218,3 +218,15 @@ test('near-exact deltas use the largest step that keeps the outline in tolerance
   assert.ok(near.maxErrorU <= 0.02 + 1e-9, String(near.maxErrorU));
   assert.ok(near.bytes.length < exact.bytes.length, `${near.bytes.length} < ${exact.bytes.length}`);
 });
+
+test('a sliver (a tiny loop back to its start point) moves rigidly, so a weight change cannot open it into a spike', () => {
+  // a box outline whose drawing starts with a 0.44u out-and-back loop at its corner (as in wristband's drawn masters)
+  const box = [{ rule: 'evenodd', d: 'M6 4s.42.43.44 1c.01-.31-.09-.65-.44-1H18v16H6zM8 6v12h8V6z' }];
+  const prep = M.prepare(box, M.resolveParams());
+  const flagged = prep.paths[0].contours[0].segs.filter((s) => s.sliver).length;
+  assert.equal(flagged, 2, 'the two loop segments are a sliver');
+  const out = M.apply(prep, 0.25)[0].d;
+  const nums = (out.match(/^M([-\d.]+)\s*([-\d.]+)s([-\d.]+)\s*([-\d.]+)\s*([-\d.]+)\s*([-\d.]+)c([-\d.]+)\s*([-\d.]+)\s*([-\d.]+)\s*([-\d.]+)\s*([-\d.]+)\s*([-\d.]+)/) || []).slice(3).map(Number);
+  // relative numbers of the loop are unchanged: it keeps its drawn shape
+  assert.deepEqual(nums, [0.42, 0.43, 0.44, 1, 0.01, -0.31, -0.09, -0.65, -0.44, -1], out);
+});

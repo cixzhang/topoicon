@@ -534,6 +534,10 @@ Cindy (11/30): "the surface width between an outer edge and a hole edge is the s
 - **Format v5** (`encode_v3.py`, `v3-decoder.js`): a variant record may carry a morph list `[[name, {param: value}]]` (names in the string table, values × 1000) and a point delta, instead of a path. This is the condensed form of `{base, variants: {v: {morphs, deltas, base?}}}`: the base is the base style's anchor, a style anchor derives from the base, other variants derive from their style's anchor, and the set default morphs need no record at all.
 - **Measured** on the production library (50 glyphs × outline/filled × 300–700, 400 cells), scanline gate: offset generator 102 generated; modulation with the set default only 112; with per-variant parameters 168 (42%). Remaining misses are mostly drawings that move or resize parts at a weight, not only the stroke: 0.90–0.97 overlap for most.
 
+#### GR17 slivers
+
+A sliver is a tiny loop that returns to its start point: a run of segments inside a contour, or a whole contour, enclosing at most `sliverMaxArea` (0.1 square units) within `sliverMaxExtent` (1.5u). It is a drawing artefact, not a feature. Under even-odd it is almost invisible, but moving its points along their own normals opens it into a spike (wristband's drawn 300/400/500 masters carry one at 16.5,4, and the generated 600/700 showed it as a jagged notch). A sliver moves rigidly with the point it hangs on, and its neighbours move as if it were not there, so it keeps its drawn shape at every weight.
+
 #### GR17 point deltas (GR1 tier 2)
 
 A drawn master that misses the gate ships as residuals against its morph output (`topology/point-delta.js`), when that is under 80% of the full path's bytes; else the drawing ships. A style anchor other than the base style (the filled anchor) ships as a delta on the base anchor under the same rule.
