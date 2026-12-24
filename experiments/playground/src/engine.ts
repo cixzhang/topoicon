@@ -1,0 +1,78 @@
+// Demo engine: the lab TopoIcon modules (decoder, weight, size, colour roles, pixel) plus the roundness prototype.
+import {parse as decode} from '/home/user/astryx/packages/lab/src/topoicon/format/decoder';
+import {weight, sizeBoost, deltaForWeight, parse, pointAt} from '/home/user/astryx/packages/lab/src/topoicon/generate/modulate';
+import {pixelate, coverage, cellsToPath} from '/home/user/astryx/packages/lab/src/topoicon/generate/pixel';
+import {assign} from '/home/user/astryx/packages/lab/src/topoicon/generate/colorRoles';
+import {morph as round} from './roundness';
+import {fill} from '/home/user/astryx/packages/lab/src/topoicon/generate/fillMorph';
+declare const MODEL: string;
+declare const GRAPH: any;
+const m: any = decode(Uint8Array.from(atob(MODEL), c => c.charCodeAt(0)));
+export const names: string[] = Object.keys(m.icons).sort();
+export interface Settings {style: 'outline' | 'filled' | 'duotone'; pixel: boolean; grid: number; size: number; optical: boolean; fillFrom: 'auto' | 'morph' | 'drawn'; weight: number; sharp: number; ends: number; fit: boolean; mask?: number; duo: 'body' | 'detail' | 'alternate' | 'set'}
+export const drawn: Settings = {style: 'outline', pixel: false, grid: 16, size: 24, optical: false, fillFrom: 'auto', weight: 500, sharp: 0, ends: 0, fit: true, duo: 'body'};
+const r3 = (v: number) => +v.toFixed(3);
+const segPoly = (d: string, K = 10) => {const o: any[] = []; for (const s of parse(d) as any[]) {if (s.kind === 'M') o.push([s.end]); else if (s.kind !== 'Z') {const n = s.kind === 'L' ? 1 : K; for (let i = 1; i <= n; i++) o.at(-1).push(n === 1 ? s.end : pointAt(s, i / n))}} return o};
+const box = (ps: any[]) => {let a = 99, b = 99, c = -99, d = -99; for (const p of ps) for (const [x, y] of p) {a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y)} return [a, b, c, d]};
+const place = (d: string, k: number, dx: number, dy: number) => {const p = (q: any) => r3(q[0] * k + dx) + ' ' + r3(q[1] * k + dy); return (parse(d) as any[]).map(s => s.kind === 'Z' ? 'Z' : s.kind === 'A' ? `A${r3(s.arc.rx * k)} ${r3(s.arc.ry * k)} ${s.arc.rot} ${s.arc.large} ${s.arc.sweep} ${p(s.end)}` : s.kind === 'C' ? `C${p(s.c1)} ${p(s.c2)} ${p(s.end)}` : s.kind === 'Q' ? `Q${p(s.c1)} ${p(s.end)}` : s.kind + p(s.end)).join('')};
+const contours = (d: string) => d.match(/M[^M]*/g) ?? [];
+export function has(name: string, style: string) {return !!m.icons[name].variants[style]}
+/** ink and accent path data in the 24 unit frame */
+export function build(name: string, s: Settings) {
+  const v = m.icons[name].variants, base = s.style === 'filled' && v.filled && s.mask === undefined && (s.fillFrom === 'drawn' || (s.fillFrom === 'auto' && (GRAPH.fill[name]?.iou ?? 0) < 0.97)) ? 'filled' : 'outline';
+  const surf = v[base].surfaces, loops = surf.flatMap((x: any) => [x.outer, ...x.holes]).map((i: number) => m.loops[i]);
+  const corners = s.sharp <= 0 ? 1 - s.sharp * 0.75 : 1 - s.sharp, key = name + '/' + base;
+  const morph = (par: any) => round(loops, m.quant, par, false, key, GRAPH.caps[key]);
+  const ends = 1 - s.ends;
+  let d = morph({corners, joint: 0, ends, tip: 1}), k = 1;
+  let delta = deltaForWeight(s.weight);
+  if (s.fit && (s.sharp > 0 || s.ends > 0)) {
+    const a = box(segPoly(morph({corners: 1, joint: 0, ends: 1}))), b = box(segPoly(d));
+    const grow = Math.max(b[2] - b[0], b[3] - b[1]) / Math.max(a[2] - a[0], a[3] - a[1]);
+    if (grow > 1.002) {k = 1 / grow; d = place(d, k, (a[0] + a[2]) / 2 - k * (b[0] + b[2]) / 2, (a[1] + a[3]) / 2 - k * (b[1] + b[3]) / 2); delta += 1 - k}
+  }
+  if (s.optical && s.size < 24) delta += sizeBoost(Math.max(16, s.size)) * 24 / Math.max(16, s.size);
+  const filling = s.style === 'filled' && base === 'outline';
+  if (filling) {const mask = s.mask ?? GRAPH.fill[name]?.mask; if (mask) d = (fill([{d, rule: 'evenodd'}], {mask})[0].d.match(/M[^M]*/g) ?? []).filter(c => /[A-Z]/.test(c.slice(1))).join('')}
+  if (Math.abs(delta) > 1e-4) d = weight([{d, rule: 'evenodd'}], delta)[0].d;
+  const cs = contours(d);
+  let parts: any[], at = 0;
+  if (filling) {
+    // a part inside a filled hole becomes a knockout, so nest the contours again (even-odd)
+    const ps = cs.map(c => segPoly(c)[0]);
+    const inn = (p: any, q: any[]) => {let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if (q[i][1] > p[1] !== q[j][1] > p[1] && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) c = !c; return c};
+    const ar = (q: any[]) => {const b = box([q]); return (b[2] - b[0]) * (b[3] - b[1])};
+    const up = ps.map((p, i) => ps.map((_, j) => j).filter(j => j !== i && ar(ps[j]) > ar(p) && inn(p[0], ps[j])).sort((a, b) => ar(ps[a]) - ar(ps[b])));
+    parts = cs.map((c, i) => ({outer: c, holes: cs.filter((_, j) => up[j][0] === i && up[j].length % 2 === 1)})).filter((_, i) => up[i].length % 2 === 0);
+  } else parts = surf.map((x: any) => {const outer = cs[at++], holes = x.holes.map(() => cs[at++]); return {outer, holes}});
+  let ink: string[] = [], accent: string[] = [], wash: string[] = [];
+  const all = (p: any) => p.outer + p.holes.join('');
+  if (s.style === 'duotone') {
+    const bits = (s.duo === 'set' ? v.duotone?.holes : GRAPH.duo?.[name]?.[s.duo]) ?? []; let h = 0;
+    const op = parts.map((p: any) => segPoly(p.outer)[0]);
+    const within = (p: any, q: any[]) => {let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if (q[i][1] > p[1] !== q[j][1] > p[1] && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) c = !c; return c};
+    // a part drawn on a shaded area is cut out of it, so an area inside that part keeps its own colour
+    for (const p of parts) for (const x of p.holes) if (bits[h++]) {const q = segPoly(x)[0], on = parts.filter((o: any, i: number) => o !== p && within(op[i][0], q)); wash.push(x + on.filter((o: any) => !on.some((z: any) => z !== o && within(op[parts.indexOf(o)][0], op[parts.indexOf(z)]))).map((o: any) => o.outer).join(''))}
+    const roles = wash.length ? null : assign({surfaces: parts.map((p: any) => ({outer: segPoly(p.outer)[0], holes: p.holes.map((x: string) => segPoly(x)[0])}))}).roles;
+    parts.forEach((p: any, i: number) => (roles?.[i] === 'secondary' ? accent : ink).push(all(p)));
+  } else ink = parts.map(all);
+  if (s.pixel) {
+    const poly = (p: any) => ({outer: segPoly(p.outer, 3)[0], holes: p.holes.map((x: string) => segPoly(x, 3)[0])});
+    const cells = (ps: any[]) => pixelate({surfaces: ps}, {grid: s.grid, stroke: 2 + 2 * delta}).cells;
+    const full = cells(parts.map(poly));
+    if (wash.length) {const c = coverage(wash.map(x => {const c = segPoly(x, 3); return {outer: c[0], holes: c.slice(1)}}), s.grid); const w = Uint8Array.from(c, (q, i) => q > 0.3 && !full[i] ? 1 : 0); return {ink: cellsToPath(full, s.grid), accent: '', wash: cellsToPath(w, s.grid), k, base, parts: parts.length}}
+    if (accent.length) {const ac = coverage(accent.map(x => {const c = contours(x); return {outer: segPoly(c[0], 3)[0], holes: c.slice(1).map(y => segPoly(y, 3)[0])}}), s.grid), ic = coverage(ink.map(x => {const c = contours(x); return {outer: segPoly(c[0], 3)[0], holes: c.slice(1).map(y => segPoly(y, 3)[0])}}), s.grid);
+      return {ink: cellsToPath(full.map((f, i) => f && ac[i] <= ic[i] ? 1 : 0), s.grid), accent: cellsToPath(full.map((f, i) => f && ac[i] > ic[i] ? 1 : 0), s.grid), wash: '', k, base, parts: parts.length}}
+    return {ink: cellsToPath(full, s.grid), accent: '', wash: '', k, base, parts: parts.length};
+  }
+  return {ink: ink.join(''), accent: accent.join(''), wash: wash.join(''), k, base, parts: parts.length};
+}
+
+/** the stored stroke graph of the outline: centrelines and nodes [x, y, degree] */
+export const lines = (name: string) => GRAPH.lines[name];
+export const fillMatch = (name: string) => GRAPH.fill[name]?.iou ?? null;
+
+/** outline contours of the drawing as polygons, per part: input for the colour rule */
+export const faces = (name: string) => m.icons[name].variants.outline.surfaces.map((x: any) => ({outer: flat(m.loops[x.outer]), holes: x.holes.map((h: number) => flat(m.loops[h]))}));
+function flat(r: any) {let c = r.start.map((v: number) => v / m.quant); const o = [c]; for (const [, p] of r.segments) {const q = [c, ...p.map((x: any) => [x[0] / m.quant, x[1] / m.quant])], K = q.length === 2 ? 1 : 6; for (let i = 1; i <= K; i++) {let z = q; while (z.length > 1) z = z.slice(1).map((y: any, j: number) => [z[j][0] + (y[0] - z[j][0]) * i / K, z[j][1] + (y[1] - z[j][1]) * i / K]); o.push(z[0])} c = q.at(-1)} return o}
+export const setBits = (name: string) => m.icons[name].variants.duotone?.holes ?? null;

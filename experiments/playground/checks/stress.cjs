@@ -1,0 +1,7 @@
+const fs=require('fs'),R=require('./raster.cjs');const T=new Function(fs.readFileSync('out/engine.js','utf8')+';return Topo')();
+let t=performance.now();for(const n of T.names)T.build(n,{...T.drawn,sharp:.5,weight:700});console.log('cold',(performance.now()-t).toFixed(0),'ms');t=performance.now();for(const n of T.names)T.build(n,{...T.drawn,sharp:1,ends:1,weight:700,style:'duotone'});console.log('warm',(performance.now()-t).toFixed(0),'ms');
+const err=[],ref={},bad={},cnt={},who={};
+for(const style of [process.argv[2]])for(const n of T.names){ref[style+n]=R.topo(R.raster(T.build(n,{...T.drawn,style}).ink));
+ for(const sharp of[-1,-.5,0,.5,1])for(const w of[100,300,500,700,900]){const k=style+' s'+sharp+' w'+w;try{const r=T.build(n,{...T.drawn,style,sharp,ends:Math.max(0,sharp),weight:w});if(/NaN|undefined|Inf/.test(r.ink)||!r.ink)throw Error('nan');cnt[k]=(cnt[k]||0)+1;if(R.topo(R.raster(r.ink))!==ref[style+n]){bad[k]=(bad[k]||0)+1;(who[k]??=[]).push(n)}}catch(e){err.push([n,k,e.message])}}}
+for(const style of['outline','filled','duotone'])for(const n of T.names)for(const grid of[12,16,20,24])for(const o of[{},{sharp:1,ends:1},{size:16,optical:true}])try{const r=T.build(n,{...T.drawn,style,pixel:true,grid,...o});if(!r.ink)throw Error('empty')}catch(e){err.push([n,style,grid,e.message])}
+console.log('errors',err.length,JSON.stringify(err.slice(0,6)));for(const k in cnt)if(bad[k])console.log(k,bad[k]+'/'+cnt[k],who[k].slice(0,9).join(' '));
