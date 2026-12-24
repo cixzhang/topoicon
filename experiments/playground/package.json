@@ -1,0 +1,11 @@
+{
+  "name": "topoicon-playground",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "graph": "node build.mjs --graph",
+    "build": "node build.mjs",
+    "check": "node checks/run.mjs"
+  },
+  "devDependencies": {"esbuild": "^0.25.0"}
+}
