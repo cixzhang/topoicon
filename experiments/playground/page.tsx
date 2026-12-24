@@ -9,6 +9,7 @@ import {neutralTheme} from '@astryxdesign/theme-neutral/built';
 import {colorVars, radiusVars, spacingVars} from '@astryxdesign/core/theme/tokens.stylex';
 import {Button} from '@astryxdesign/core/Button';
 import {Card} from '@astryxdesign/core/Card';
+import {Collapsible} from '@astryxdesign/core/Collapsible';
 import {Heading} from '@astryxdesign/core/Heading';
 import {HStack} from '@astryxdesign/core/HStack';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
@@ -18,7 +19,7 @@ import {Text} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {ToggleButton} from '@astryxdesign/core/ToggleButton';
 import {VStack} from '@astryxdesign/core/VStack';
-import {STROKE, build, drawn, fillMatch, has, libraries, lines, names, sharpLimit, type Settings} from './dist/engine.js';
+import {FUNCTIONS, MORPHS, STROKE, VARIABLES, build, drawn, fillMatch, formulaError, has, libraries, lines, names, sharpLimit, type Settings} from './dist/engine.js';
 
 const WIDE = '@media (min-width: 900px)';
 const styles = stylex.create({
@@ -36,6 +37,9 @@ const styles = stylex.create({
   grid: {display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(60px, 1fr))', gap: spacingVars['--spacing-1']},
   cell: {width: '100%', height: 60, paddingInline: 0, justifyContent: 'center'},
   use: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr)', [WIDE]: 'repeat(2, minmax(0, 1fr))'}, gap: spacingVars['--spacing-4'], alignItems: 'end'},
+  chips: {display: 'flex', flexWrap: 'wrap', gap: spacingVars['--spacing-2']},
+  names: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: spacingVars['--spacing-3'], rowGap: spacingVars['--spacing-1'], marginBlock: 0},
+  meaning: {marginInlineStart: 0},
   glyph: {display: 'block', flexShrink: 0, overflow: 'visible'},
 });
 const DUO = 'var(--color-data-categorical-blue)';
@@ -60,8 +64,10 @@ const inLibrary = (id: string, library: string): string => {
 };
 const short = (id: string) => id.split('/')[1];
 
-type View = {library: string; style: Settings['style']; fillFrom: Settings['fillFrom']; pixel: boolean; grid: number; size: number; weight: number; sharp: number; ends: number; link: boolean; optical: boolean; fit: boolean; duo: Settings['duo']; lines: boolean; ghost: boolean; icon: string};
-const BASE: View = {library: 'lucide', style: 'outline', fillFrom: 'auto', pixel: false, grid: 16, size: 32, weight: 500, sharp: 0, ends: 0, link: true, optical: true, fit: true, duo: 'body', lines: false, ghost: false, icon: 'lucide/calendar'};
+type View = {library: string; style: Settings['style']; fillFrom: Settings['fillFrom']; pixel: boolean; grid: number; size: number; weight: number; sharp: number; ends: number; link: boolean; optical: boolean; fit: boolean; duo: Settings['duo']; lines: boolean; ghost: boolean; icon: string; morph: string; amount: number; width: string; inner: string; moveX: string; moveY: string};
+const NO_MORPH = {morph: 'None', amount: 0, width: '1', inner: '0', moveX: '0', moveY: '0'};
+const FIELDS = [['width', 'Stroke width', '1 is as drawn, 0 hides the line'], ['inner', 'Clear line inside', 'Share of the stroke, 0 for none'], ['moveX', 'Move across', 'Grid units, right is positive'], ['moveY', 'Move down', 'Grid units, down is positive']] as const;
+const BASE: View = {library: 'lucide', style: 'outline', fillFrom: 'auto', pixel: false, grid: 16, size: 32, weight: 500, sharp: 0, ends: 0, link: true, optical: true, fit: true, duo: 'body', lines: false, ghost: false, icon: 'lucide/calendar', ...NO_MORPH};
 const PRESETS: Record<string, Partial<View>> = {
   'As drawn': {},
   Soft: {sharp: -80, weight: 420},
@@ -73,7 +79,7 @@ const PRESETS: Record<string, Partial<View>> = {
   Pixel: {pixel: true, sharp: 100, ends: 100},
   'Pixel duotone': {pixel: true, grid: 20, style: 'duotone'},
 };
-const settings = (v: View, size = v.size): Settings => ({style: v.style, fillFrom: v.fillFrom, pixel: v.pixel, grid: v.grid, size, optical: v.optical, weight: v.weight, sharp: v.sharp / 100, ends: v.ends / 100, fit: v.fit, duo: v.duo});
+const settings = (v: View, size = v.size): Settings => ({style: v.style, fillFrom: v.fillFrom, pixel: v.pixel, grid: v.grid, size, optical: v.optical, weight: v.weight, sharp: v.sharp / 100, ends: v.ends / 100, fit: v.fit, duo: v.duo, free: v.morph === 'None' ? null : {width: v.width, inner: v.inner, x: v.moveX, y: v.moveY, amount: v.amount / 100}});
 
 /** One TopoIcon drawing. `config` must be a stable object, so an unchanged icon is not rebuilt. */
 const Glyph = memo(function Glyph({name, config, size}: {name: string; config: Settings; size: number}) {
@@ -107,7 +113,7 @@ function describe(v: View, k: number, base: string): string {
 }
 
 function Hero({v}: {v: View}) {
-  const r = build(v.icon, settings(v));
+  const r = build(v.icon, {...settings(v), detail: 0.08});
   const g = v.ghost ? build(v.icon, {...drawn, style: v.style, fillFrom: v.fillFrom}) : null;
   const l = v.lines ? lines(v.icon) : undefined;
   return (
@@ -143,9 +149,10 @@ export default function Page() {
     hot?.snapshot?.(() => latest.current);
     hot?.ready?.(d => {if (d && (d as View).icon) setV(clean(d))});
   }, []);
-  const {style, fillFrom, pixel, grid, size, optical, weight, sharp, ends, fit, duo} = v;
-  const now = useMemo(() => settings(v), [style, fillFrom, pixel, grid, size, optical, weight, sharp, ends, fit, duo]);
-  const small = useMemo(() => settings(v, 16), [style, fillFrom, pixel, grid, optical, weight, sharp, ends, fit, duo]);
+  const {style, fillFrom, pixel, grid, size, optical, weight, sharp, ends, fit, duo, morph, amount, width, inner, moveX, moveY} = v;
+  const extra = [morph, amount, width, inner, moveX, moveY];
+  const now = useMemo(() => settings(v), [style, fillFrom, pixel, grid, size, optical, weight, sharp, ends, fit, duo, ...extra]);
+  const small = useMemo(() => settings(v, 16), [style, fillFrom, pixel, grid, optical, weight, sharp, ends, fit, duo, ...extra]);
   // the big icon follows the slider at once; the 81 small ones catch up between frames
   const later = useDeferredValue(now), laterSmall = useDeferredValue(small), laterSize = later.size;
   const pick = useMemo(() => (icon: string) => setV(o => ({...o, icon})), []);
@@ -162,10 +169,28 @@ export default function Page() {
   };
   const canDraw = names(v.library).some(n => has(n, 'duotone'));
   const shown = names(useDeferredValue(v.library));
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!playing) return;
+    let id = 0, start: number | null = null;
+    const tick = (now: number) => {
+      start ??= now;
+      // there and back in five seconds, resting at each end
+      const p = ((now - start) / 5000) % 1, w = Math.min(1, Math.max(0, p < 0.5 ? p * 2.6 - 0.15 : (1 - p) * 2.6 - 0.15));
+      setV(o => (o.morph === 'None' ? o : {...o, amount: Math.round(w * 100)}));
+      id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [playing]);
+  const pickMorph = (k: string) => {
+    if (k === 'None') {setPlaying(false); set(NO_MORPH); return}
+    const m = MORPHS[k]; set({morph: k, amount: Math.round(m.amount * 100), width: m.width, inner: m.inner, moveX: m.x, moveY: m.y});
+  };
   const icon = (n: string) => <Glyph name={inLibrary(`lucide/${n}`, v.library)} config={laterSmall} size={16} />;
   return (
     <Theme theme={neutralTheme}>
-      <meta name="claude:search" content="An interactive icon playground built with Astryx components. Sliders set size, stroke weight, corner softness or sharpness and line ends; switches pick outline, filled, duotone and pixel styles. One large icon sits above about 100 icons from Lucide, Heroicons or Phosphor that change together, with samples inside buttons and a text field. Also called an icon style engine or variable icon demo." />
+      <meta name="claude:search" content="An interactive icon playground built with Astryx components. Sliders set size, stroke weight, corner softness or sharpness and line ends; switches pick outline, filled, duotone and pixel styles. Freeform morphs such as stencil, draw-on, contrast and slant are formulas people can edit. One large icon sits above about 100 icons from Lucide, Heroicons or Phosphor that change together, with samples inside buttons and a text field. Also called an icon style engine or variable icon demo." />
       <div {...stylex.props(styles.page)}>
         <header {...stylex.props(styles.stage)}>
           <div {...stylex.props(styles.inner, styles.stageRow)}>
@@ -183,14 +208,14 @@ export default function Page() {
               <Text type="supporting" color="secondary">{describe(v, r.k, r.base)}</Text>
               <HStack gap={2} wrap="wrap">
                 <Button label={copied} variant="primary" onClick={copy} />
-                <Button label="Reset" onClick={() => setV({...BASE, library: v.library, icon: v.icon})} />
+                <Button label="Reset" onClick={() => {setPlaying(false); setV({...BASE, library: v.library, icon: v.icon})}} />
               </HStack>
             </VStack>
           </div>
         </header>
         <main {...stylex.props(styles.inner)}>
           <div {...stylex.props(styles.presets)} role="group" aria-label="Presets">
-            {Object.keys(PRESETS).map(k => <Button key={k} label={k} xstyle={styles.still} onClick={() => setV(o => ({...BASE, library: o.library, size: o.size, lines: o.lines, ghost: o.ghost, icon: o.icon, ...PRESETS[k]}))} />)}
+            {Object.keys(PRESETS).map(k => <Button key={k} label={k} xstyle={styles.still} onClick={() => setV(o => ({...BASE, library: o.library, size: o.size, lines: o.lines, ghost: o.ghost, icon: o.icon, morph: o.morph, amount: o.amount, width: o.width, inner: o.inner, moveX: o.moveX, moveY: o.moveY, ...PRESETS[k]}))} />)}
           </div>
           <div {...stylex.props(styles.body)}>
             <VStack gap={5}>
@@ -251,6 +276,39 @@ export default function Page() {
             </VStack>
             <VStack gap={6}>
               <VStack gap={3}>
+                <Heading level={2}>Freeform morphs</Heading>
+                <Text type="supporting" color="secondary" as="p" display="block">Not part of the default set. Each one is a few formulas over the stroke graph, and works with every style and slider.</Text>
+                <div {...stylex.props(styles.chips)} role="group" aria-label="Freeform morphs">
+                  {['None', ...Object.keys(MORPHS)].map(k => <ToggleButton key={k} label={k} isPressed={v.morph === k} onPressedChange={() => pickMorph(k)} />)}
+                </div>
+                {v.morph !== 'None' && (
+                  <Card>
+                    <VStack gap={4}>
+                      <Text type="body">{v.morph === 'Your own' ? 'Your own formulas.' : MORPHS[v.morph]?.about}{lines(v.icon) ? '' : ' This icon has no clean stroke graph, so it stays as drawn.'}</Text>
+                      <HStack gap={4} vAlign="end">
+                        <Slider label="Amount" value={v.amount} min={0} max={100} valueDisplay="text" formatValue={n => `${n}%`} onChange={(n: number) => {setPlaying(false); set({amount: n})}} />
+                        <Button label={playing ? 'Pause' : 'Play'} onClick={() => setPlaying(p => !p)} />
+                      </HStack>
+                      <Collapsible trigger="Edit the formulas" defaultIsOpen={false}>
+                        <VStack gap={4}>
+                          <div {...stylex.props(styles.use)}>
+                            {FIELDS.map(([key, label, hint]) => {
+                              const wrong = formulaError(v[key]);
+                              return <TextInput key={key} label={label} description={hint} value={v[key]} width="100%" status={wrong ? {type: 'error', message: wrong} : undefined} onChange={x => set({[key]: x, morph: 'Your own'})} />;
+                            })}
+                          </div>
+                          <Text type="label">Names you can use</Text>
+                          <dl {...stylex.props(styles.names)}>
+                            {Object.entries(VARIABLES).map(([k, about]) => [<dt key={k}><Text type="code">{k}</Text></dt>, <dd key={k + '-'} {...stylex.props(styles.meaning)}><Text type="supporting" color="secondary">{about}</Text></dd>])}
+                          </dl>
+                          <Text type="supporting" color="secondary" as="p" display="block">{`Lengths are in units of the 24 grid. Functions: ${Object.keys(FUNCTIONS).join(', ')}. Conditions work too, such as end < 2 ? 1.5 : 1.`}</Text>
+                        </VStack>
+                      </Collapsible>
+                    </VStack>
+                  </Card>
+                )}
+              </VStack>
+              <VStack gap={3}>
                 <Heading level={2}>In Astryx components, at 16px</Heading>
                 <Card>
                   <div {...stylex.props(styles.use)}>
@@ -269,7 +327,7 @@ export default function Page() {
                   {shown.map(n => <Cell key={n} name={n} config={later} size={laterSize} isOn={n === v.icon} pick={pick} />)}
                 </div>
               </VStack>
-              <Text type="supporting" color="secondary" as="p" display="block">Weight, small sizes, fill, duotone roles and pixels run the TopoIcon code in Astryx lab. Corners and line ends are the prototype. At extreme weights a few badge icons, such as user-plus, can close a gap. Icons are from Lucide with lucide-extended (ISC), Heroicons (MIT) and Phosphor (MIT); their licences are in the page source.</Text>
+              <Text type="supporting" color="secondary" as="p" display="block">Weight, small sizes, fill, duotone roles and pixels run the TopoIcon code in Astryx lab. Corners, line ends and freeform morphs are prototypes. At extreme weights a few badge icons, such as user-plus, can close a gap. Icons are from Lucide with lucide-extended (ISC), Heroicons (MIT) and Phosphor (MIT); their licences are in the page source.</Text>
             </VStack>
           </div>
         </main>

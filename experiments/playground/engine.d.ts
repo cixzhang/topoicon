@@ -1,4 +1,9 @@
-export interface Settings {style: 'outline' | 'filled' | 'duotone'; pixel: boolean; grid: number; size: number; optical: boolean; fillFrom: 'auto' | 'morph' | 'drawn'; weight: number; sharp: number; ends: number; fit: boolean; duo: 'body' | 'detail' | 'set'}
+export interface Freeform {width: string; inner: string; x: string; y: string; amount: number}
+export const MORPHS: Record<string, Freeform & {about: string}>;
+export const VARIABLES: Record<string, string>;
+export const FUNCTIONS: Record<string, unknown>;
+export function formulaError(formula: string): string | null;
+export interface Settings {style: 'outline' | 'filled' | 'duotone'; pixel: boolean; grid: number; size: number; optical: boolean; fillFrom: 'auto' | 'morph' | 'drawn'; weight: number; sharp: number; ends: number; fit: boolean; detail?: number; free?: Freeform | null; duo: 'body' | 'detail' | 'set'}
 export const STROKE: Record<string, number>;
 export const libraries: string[];
 export const drawn: Settings;

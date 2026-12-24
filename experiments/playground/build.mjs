@@ -18,17 +18,22 @@ async function precompute(lib) {
   const g = load(path.join(dist, `pre-${lib}.js`)).pre(lib, new Uint8Array(fs.readFileSync(MODELS[lib])), STROKE[lib]);
   await engine([lib], g, `tmp-${lib}.js`, iife);
   let E = load(path.join(dist, `tmp-${lib}.js`));
+  const closed = [];
   // which holes the fill morph closes: the choice nearest the drawn filled icon
   for (const n of E.names(lib)) if (E.has(n, 'filled')) {
     const ref = R.raster(E.build(n, {...E.drawn, style: 'filled', fillFrom: 'drawn'}).ink), count = (E.build(n, E.drawn).ink.match(/M/g) ?? []).length;
-    let best = {mask: 0, iou: 0};
-    for (let mask = 0; mask < Math.min(256, 1 << count); mask++) {
-      let d; try {d = E.build(n, {...E.drawn, style: 'filled', mask}).ink} catch {continue}
+    let best = {mask: 0, iou: 0, join: null};
+    // a shape cut open by a badge or a door can be closed between two line ends
+    for (const join of [null, ...E.loose(n).slice(0, 10)]) for (let mask = 0; mask < Math.min(256, 1 << count); mask++) {
+      if (join && mask > 31) break;
+      let d; try {d = E.build(n, {...E.drawn, style: 'filled', mask, join}).ink} catch {continue}
       if (!d) continue;
       const iou = R.iou(R.raster(d), ref);
-      if (iou > best.iou + 1e-6) best = {mask, iou};
+      // a badge also needs clear space around it, which closing cannot give: keep a closed gap only where the result is close
+      if (iou > best.iou + 1e-6 && (!join || iou >= 0.9)) best = {mask, iou, join};
     }
-    g.fill[n] = {mask: best.mask, iou: +best.iou.toFixed(4)};
+    if (best.join) closed.push(n.split('/')[1]);
+    g.fill[n] = {mask: best.mask, join: best.join, iou: +best.iou.toFixed(4)};
   }
   g.limit = {};
   for (const n of E.names(lib)) for (const base of ['outline', 'filled']) if (E.has(n, base)) {
@@ -47,6 +52,7 @@ async function precompute(lib) {
   const ok = Object.entries(g.ok).filter(([k]) => k.endsWith('/outline')), fills = Object.values(g.fill).map(x => x.iou);
   console.log(`${lib}: graph clean on ${ok.filter(x => x[1]).length} of ${ok.length} outlines; filled by morph at 0.97 or better on ${fills.filter(x => x >= 0.97).length} of ${fills.length}; duotone body rule equals the drawn choice on ${same} of ${all}`);
   console.log(`  ${lib} sharpness limited:`, Object.entries(g.limit).map(x => x.join(' ').replace(lib + '/', '')).join(', ') || 'none');
+  console.log(`  ${lib} gaps closed for the fill (${closed.length}):`, closed.join(' '));
   const bad = ok.filter(x => !x[1]).map(x => x[0].split('/')[1]); if (bad.length) console.log('  graph not clean:', bad.join(' '));
 }
 
