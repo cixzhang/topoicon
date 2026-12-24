@@ -18,7 +18,7 @@ import {Text} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {ToggleButton} from '@astryxdesign/core/ToggleButton';
 import {VStack} from '@astryxdesign/core/VStack';
-import {build, drawn, fillMatch, lines, names, type Settings} from './engine.js';
+import {STROKE, build, drawn, fillMatch, has, libraries, lines, names, sharpLimit, type Settings} from './dist/engine.js';
 
 const WIDE = '@media (min-width: 900px)';
 const styles = stylex.create({
@@ -43,12 +43,25 @@ const DUO = 'var(--color-data-categorical-blue)';
 const DUO_HELP: Record<Settings['duo'], string> = {
   body: 'The largest area of each object. Marks drawn on top stay plain.',
   detail: 'The smallest area of each object, such as a header or a lens.',
-  alternate: 'As many areas as possible, but never both sides of one wall.',
-  set: 'The areas the Lucide duotone artwork shades.',
+  set: 'The areas the library’s own duotone artwork shades.',
 };
 
-type View = {style: Settings['style']; fillFrom: Settings['fillFrom']; pixel: boolean; grid: number; size: number; weight: number; sharp: number; ends: number; link: boolean; optical: boolean; fit: boolean; duo: Settings['duo']; lines: boolean; ghost: boolean; icon: string};
-const BASE: View = {style: 'outline', fillFrom: 'auto', pixel: false, grid: 16, size: 32, weight: 500, sharp: 0, ends: 0, link: true, optical: true, fit: true, duo: 'body', lines: false, ghost: false, icon: 'calendar'};
+const LIBRARY: Record<string, string> = {lucide: 'Lucide', heroicons: 'Heroicons', phosphor: 'Phosphor'};
+/** The same idea under each library's own name. Used by the samples, and to stay on one icon when the library changes. */
+const SAME: Record<string, string>[] = [
+  ['mail', 'envelope', 'envelope'], ['search', 'magnifying-glass', 'magnifying-glass'], ['house', 'home', 'house'], ['settings', 'cog-6-tooth', 'gear'],
+  ['lock', 'lock-closed', 'lock'], ['message-circle', 'chat-bubble-oval-left', 'chat-circle'], ['smartphone', 'device-phone-mobile', 'device-mobile'],
+  ['box', 'cube', 'cube'], ['circle-check', 'check-circle', 'check-circle'], ['info', 'information-circle', 'info'], ['mic', 'microphone', 'microphone'],
+  ['video', 'video-camera', 'video-camera'], ['menu', 'bars-3', 'list'], ['sparkle', 'sparkles', 'sparkle'], ['ellipsis', 'ellipsis-horizontal', 'dots-three'],
+].map(([lucide, heroicons, phosphor]) => ({lucide, heroicons, phosphor}));
+const inLibrary = (id: string, library: string): string => {
+  const [from, name] = id.split('/'), to = `${library}/${SAME.find(s => s[from] === name)?.[library] ?? name}`;
+  return names(library).includes(to) ? to : `${library}/calendar`;
+};
+const short = (id: string) => id.split('/')[1];
+
+type View = {library: string; style: Settings['style']; fillFrom: Settings['fillFrom']; pixel: boolean; grid: number; size: number; weight: number; sharp: number; ends: number; link: boolean; optical: boolean; fit: boolean; duo: Settings['duo']; lines: boolean; ghost: boolean; icon: string};
+const BASE: View = {library: 'lucide', style: 'outline', fillFrom: 'auto', pixel: false, grid: 16, size: 32, weight: 500, sharp: 0, ends: 0, link: true, optical: true, fit: true, duo: 'body', lines: false, ghost: false, icon: 'lucide/calendar'};
 const PRESETS: Record<string, Partial<View>> = {
   'As drawn': {},
   Soft: {sharp: -80, weight: 420},
@@ -75,7 +88,7 @@ const Glyph = memo(function Glyph({name, config, size}: {name: string; config: S
 });
 
 const Cell = memo(function Cell({name, config, size, isOn, pick}: {name: string; config: Settings; size: number; isOn: boolean; pick: (n: string) => void}) {
-  return <ToggleButton label={name} isIconOnly size="lg" isPressed={isOn} onPressedChange={() => pick(name)} xstyle={styles.cell} icon={<Glyph name={name} config={config} size={size} />} />;
+  return <ToggleButton label={short(name)} isIconOnly size="lg" isPressed={isOn} onPressedChange={() => pick(name)} xstyle={styles.cell} icon={<Glyph name={name} config={config} size={size} />} />;
 });
 
 function describe(v: View, k: number, base: string): string {
@@ -83,12 +96,14 @@ function describe(v: View, k: number, base: string): string {
     const m = fillMatch(v.icon);
     return m === null ? 'No drawn filled version' : `${base === 'filled' ? 'Drawn fill' : 'Filled by morph'}, morph match ${Math.round(m * 100)}%`;
   }
+  const limit = sharpLimit(v.icon);
+  if (v.sharp / 100 > limit) return `Corners stop at ${Math.round(limit * 100)}% sharper, to keep every part`;
   const l = v.lines ? lines(v.icon) : undefined;
   if (l) {
     const n = (f: (d: number) => boolean, w: string) => {const c = l.nodes.filter(q => f(q[2])).length; return c ? `${c} ${w}${c > 1 ? 's' : ''}` : ''};
     return [n(d => d === 1, 'end'), n(d => d === 2, 'bend'), n(d => d > 2, 'junction'), n(d => d === 0, 'dot')].filter(Boolean).join(', ') || 'Closed loop, no ends';
   }
-  return k < 1 ? `Scaled to ${(k * 100).toFixed(1)}% to keep its size` : v.pixel ? `${v.grid} × ${v.grid} cells` : 'Lucide icon on a 24 unit grid';
+  return k < 1 ? `Scaled to ${(k * 100).toFixed(1)}% to keep its size` : v.pixel ? `${v.grid} × ${v.grid} cells` : `${LIBRARY[v.library]} icon on a 24 unit grid`;
 }
 
 function Hero({v}: {v: View}) {
@@ -96,7 +111,7 @@ function Hero({v}: {v: View}) {
   const g = v.ghost ? build(v.icon, {...drawn, style: v.style, fillFrom: v.fillFrom}) : null;
   const l = v.lines ? lines(v.icon) : undefined;
   return (
-    <svg {...stylex.props(styles.hero)} viewBox="0 0 24 24" fillRule="evenodd" shapeRendering={v.pixel ? 'crispEdges' : undefined} role="img" aria-label={v.icon}>
+    <svg {...stylex.props(styles.hero)} viewBox="0 0 24 24" fillRule="evenodd" shapeRendering={v.pixel ? 'crispEdges' : undefined} role="img" aria-label={short(v.icon)}>
       {r.wash && <path d={r.wash} fill={DUO} stroke={v.pixel ? undefined : DUO} strokeWidth={0.3} />}
       {r.ink && <path d={r.ink} fill="currentColor" />}
       {r.accent && <path d={r.accent} fill={DUO} />}
@@ -110,7 +125,8 @@ function Hero({v}: {v: View}) {
 function clean(o: unknown): View {
   const r = {...BASE} as Record<string, unknown>;
   if (o && typeof o === 'object') for (const k in BASE) {const x = (o as Record<string, unknown>)[k]; if (typeof x === typeof r[k]) r[k] = x}
-  if (!names.includes(r.icon as string)) r.icon = BASE.icon;
+  if (!libraries.includes(r.library as string)) r.library = BASE.library;
+  if (!names(r.library as string).includes(r.icon as string)) r.icon = `${r.library}/calendar`;
   return r as View;
 }
 
@@ -144,10 +160,12 @@ export default function Page() {
     try {await navigator.clipboard.writeText(svg); setCopied('Copied')} catch {setCopied('Copy blocked')}
     setTimeout(() => setCopied('Copy SVG'), 1500);
   };
-  const icon = (n: string) => <Glyph name={n} config={laterSmall} size={16} />;
+  const canDraw = names(v.library).some(n => has(n, 'duotone'));
+  const shown = names(useDeferredValue(v.library));
+  const icon = (n: string) => <Glyph name={inLibrary(`lucide/${n}`, v.library)} config={laterSmall} size={16} />;
   return (
     <Theme theme={neutralTheme}>
-      <meta name="claude:search" content="An interactive icon playground built with Astryx components. Sliders set size, stroke weight, corner softness or sharpness and line ends; switches pick outline, filled, duotone and pixel styles. One large icon sits above 81 Lucide icons that change together, with samples inside buttons and a text field. Also called an icon style engine or variable icon demo." />
+      <meta name="claude:search" content="An interactive icon playground built with Astryx components. Sliders set size, stroke weight, corner softness or sharpness and line ends; switches pick outline, filled, duotone and pixel styles. One large icon sits above about 100 icons from Lucide, Heroicons or Phosphor that change together, with samples inside buttons and a text field. Also called an icon style engine or variable icon demo." />
       <div {...stylex.props(styles.page)}>
         <header {...stylex.props(styles.stage)}>
           <div {...stylex.props(styles.inner, styles.stageRow)}>
@@ -156,26 +174,32 @@ export default function Page() {
               <Heading level={1} xstyle={styles.title}>TopoIcon axes playground</Heading>
               <div {...stylex.props(styles.small)}><Text type="supporting" color="secondary">TopoIcon axes playground</Text></div>
               <HStack gap={3} vAlign="center">
-                <div {...stylex.props(styles.actual)} role="img" aria-label={`${v.icon} at its actual size, ${v.size}px`}><Glyph name={v.icon} config={now} size={v.size} /></div>
+                <div {...stylex.props(styles.actual)} role="img" aria-label={`${short(v.icon)} at its actual size, ${v.size}px`}><Glyph name={v.icon} config={now} size={v.size} /></div>
                 <VStack gap={0.5}>
-                  <Text type="large" weight="semibold">{v.icon}</Text>
+                  <Text type="large" weight="semibold">{short(v.icon)}</Text>
                   <Text type="supporting" color="secondary">{`Actual size, ${v.size}px`}</Text>
                 </VStack>
               </HStack>
               <Text type="supporting" color="secondary">{describe(v, r.k, r.base)}</Text>
               <HStack gap={2} wrap="wrap">
                 <Button label={copied} variant="primary" onClick={copy} />
-                <Button label="Reset" onClick={() => setV({...BASE, icon: v.icon})} />
+                <Button label="Reset" onClick={() => setV({...BASE, library: v.library, icon: v.icon})} />
               </HStack>
             </VStack>
           </div>
         </header>
         <main {...stylex.props(styles.inner)}>
           <div {...stylex.props(styles.presets)} role="group" aria-label="Presets">
-            {Object.keys(PRESETS).map(k => <Button key={k} label={k} xstyle={styles.still} onClick={() => setV(o => ({...BASE, size: o.size, lines: o.lines, ghost: o.ghost, icon: o.icon, ...PRESETS[k]}))} />)}
+            {Object.keys(PRESETS).map(k => <Button key={k} label={k} xstyle={styles.still} onClick={() => setV(o => ({...BASE, library: o.library, size: o.size, lines: o.lines, ghost: o.ghost, icon: o.icon, ...PRESETS[k]}))} />)}
           </div>
           <div {...stylex.props(styles.body)}>
             <VStack gap={5}>
+              <VStack gap={2}>
+                <Text type="label">Library</Text>
+                <SegmentedControl label="Library" layout="fill" value={v.library} onChange={x => setV(o => ({...o, library: x, icon: inLibrary(o.icon, x), duo: names(x).some(n => has(n, 'duotone')) ? o.duo : o.duo === 'set' ? 'body' : o.duo}))}>
+                  {libraries.map(l => <SegmentedControlItem key={l} value={l} label={LIBRARY[l]} />)}
+                </SegmentedControl>
+              </VStack>
               <VStack gap={2}>
                 <Text type="label">Style</Text>
                 <SegmentedControl label="Style" layout="fill" value={v.style} onChange={x => set({style: x as View['style']})}>
@@ -190,8 +214,7 @@ export default function Page() {
                   <SegmentedControl label="Second colour goes to" layout="fill" value={v.duo} onChange={x => set({duo: x as View['duo']})}>
                     <SegmentedControlItem value="body" label="Body" />
                     <SegmentedControlItem value="detail" label="Detail" />
-                    <SegmentedControlItem value="alternate" label="Spread" />
-                    <SegmentedControlItem value="set" label="Lucide" />
+                    {canDraw && <SegmentedControlItem value="set" label="As drawn" />}
                   </SegmentedControl>
                   <Text type="supporting" color="secondary">{DUO_HELP[v.duo]}</Text>
                 </VStack>
@@ -215,7 +238,7 @@ export default function Page() {
               </VStack>
               {v.pixel && <Slider label="Pixel grid" value={v.grid} min={12} max={24} valueDisplay="text" formatValue={n => `${n} × ${n}`} onChange={(n: number) => set({grid: n})} />}
               <Slider label="Size" value={v.size} min={12} max={48} valueDisplay="text" formatValue={n => `${n}px`} onChange={(n: number) => set({size: n})} />
-              <Slider label="Weight" value={v.weight} min={100} max={900} step={10} valueDisplay="text" formatValue={n => `${n}`} description={`Stroke ${(2 + (v.weight - 500) / 400).toFixed(2)} on the 24 grid`} onChange={(n: number) => set({weight: n})} />
+              <Slider label="Weight" value={v.weight} min={100} max={900} step={10} valueDisplay="text" formatValue={n => `${n}`} description={`Stroke ${((1 + (v.weight - 500) / 800) * STROKE[v.library]).toFixed(2)} on the 24 grid`} onChange={(n: number) => set({weight: n})} />
               <Slider label="Corners" value={v.sharp} min={-100} max={100} valueDisplay="text" formatValue={n => (n ? `${Math.abs(n)}% ${n < 0 ? 'rounder' : 'sharper'}` : 'As drawn')} onChange={onSharp} />
               <Slider label="Line ends" value={v.ends} min={0} max={100} valueDisplay="text" formatValue={n => (n ? `${n}% square` : 'Round')} onChange={(n: number) => set({ends: n, link: false})} />
               <VStack gap={3}>
@@ -241,12 +264,12 @@ export default function Page() {
                 </Card>
               </VStack>
               <VStack gap={3}>
-                <Heading level={2}>{`81 icons at ${v.size}px`}</Heading>
+                <Heading level={2}>{`${shown.length} icons at ${v.size}px`}</Heading>
                 <div {...stylex.props(styles.grid)}>
-                  {names.map(n => <Cell key={n} name={n} config={later} size={laterSize} isOn={n === v.icon} pick={pick} />)}
+                  {shown.map(n => <Cell key={n} name={n} config={later} size={laterSize} isOn={n === v.icon} pick={pick} />)}
                 </div>
               </VStack>
-              <Text type="supporting" color="secondary" as="p" display="block">Weight, small sizes, fill, duotone roles and pixels run the TopoIcon code in Astryx lab. Corners and line ends are the prototype. At extreme weights a few badge icons, such as user-plus, can close a gap. Icons are from Lucide and lucide-extended; their licences are in the page source.</Text>
+              <Text type="supporting" color="secondary" as="p" display="block">Weight, small sizes, fill, duotone roles and pixels run the TopoIcon code in Astryx lab. Corners and line ends are the prototype. At extreme weights a few badge icons, such as user-plus, can close a gap. Icons are from Lucide with lucide-extended (ISC), Heroicons (MIT) and Phosphor (MIT); their licences are in the page source.</Text>
             </VStack>
           </div>
         </main>

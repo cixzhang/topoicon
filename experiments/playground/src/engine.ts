@@ -1,35 +1,43 @@
 // Demo engine: the lab TopoIcon modules (decoder, weight, size, colour roles, pixel) plus the roundness prototype.
-import {parse as decode} from '/home/user/astryx/packages/lab/src/topoicon/format/decoder';
-import {weight, sizeBoost, deltaForWeight, parse, pointAt} from '/home/user/astryx/packages/lab/src/topoicon/generate/modulate';
-import {pixelate, coverage, cellsToPath} from '/home/user/astryx/packages/lab/src/topoicon/generate/pixel';
-import {assign} from '/home/user/astryx/packages/lab/src/topoicon/generate/colorRoles';
+import {parse as decode} from 'topoicon/format/decoder';
+import {weight, sizeBoost, deltaForWeight, parse, pointAt} from 'topoicon/generate/modulate';
+import {pixelate, coverage, cellsToPath} from 'topoicon/generate/pixel';
+import {assign} from 'topoicon/generate/colorRoles';
 import {morph as round} from './roundness';
-import {fill} from '/home/user/astryx/packages/lab/src/topoicon/generate/fillMorph';
-declare const MODEL: string;
+import {fill} from 'topoicon/generate/fillMorph';
+declare const MODELS: Record<string, string>;
 declare const GRAPH: any;
-const m: any = decode(Uint8Array.from(atob(MODEL), c => c.charCodeAt(0)));
-export const names: string[] = Object.keys(m.icons).sort();
-export interface Settings {style: 'outline' | 'filled' | 'duotone'; pixel: boolean; grid: number; size: number; optical: boolean; fillFrom: 'auto' | 'morph' | 'drawn'; weight: number; sharp: number; ends: number; fit: boolean; mask?: number; duo: 'body' | 'detail' | 'alternate' | 'set'}
+/** Stroke width each library is drawn with, on the 24 unit grid. */
+export const STROKE: Record<string, number> = {lucide: 2, heroicons: 1.5, phosphor: 1.5};
+export const libraries = Object.keys(MODELS);
+const models: Record<string, any> = {};
+const model = (lib: string) => (models[lib] ??= decode(Uint8Array.from(atob(MODELS[lib]), c => c.charCodeAt(0))));
+/** An icon id is `library/name`. */
+const find = (id: string) => {const [lib, name] = id.split('/'); return {m: model(lib), icon: model(lib).icons[name], sw: STROKE[lib]}};
+export const names = (lib: string): string[] => Object.keys(model(lib).icons).sort().map(n => lib + '/' + n);
+export interface Settings {style: 'outline' | 'filled' | 'duotone'; pixel: boolean; grid: number; size: number; optical: boolean; fillFrom: 'auto' | 'morph' | 'drawn'; weight: number; sharp: number; ends: number; fit: boolean; mask?: number; duo: 'body' | 'detail' | 'set'}
 export const drawn: Settings = {style: 'outline', pixel: false, grid: 16, size: 24, optical: false, fillFrom: 'auto', weight: 500, sharp: 0, ends: 0, fit: true, duo: 'body'};
 const r3 = (v: number) => +v.toFixed(3);
 const segPoly = (d: string, K = 10) => {const o: any[] = []; for (const s of parse(d) as any[]) {if (s.kind === 'M') o.push([s.end]); else if (s.kind !== 'Z') {const n = s.kind === 'L' ? 1 : K; for (let i = 1; i <= n; i++) o.at(-1).push(n === 1 ? s.end : pointAt(s, i / n))}} return o};
 const box = (ps: any[]) => {let a = 99, b = 99, c = -99, d = -99; for (const p of ps) for (const [x, y] of p) {a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y)} return [a, b, c, d]};
 const place = (d: string, k: number, dx: number, dy: number) => {const p = (q: any) => r3(q[0] * k + dx) + ' ' + r3(q[1] * k + dy); return (parse(d) as any[]).map(s => s.kind === 'Z' ? 'Z' : s.kind === 'A' ? `A${r3(s.arc.rx * k)} ${r3(s.arc.ry * k)} ${s.arc.rot} ${s.arc.large} ${s.arc.sweep} ${p(s.end)}` : s.kind === 'C' ? `C${p(s.c1)} ${p(s.c2)} ${p(s.end)}` : s.kind === 'Q' ? `Q${p(s.c1)} ${p(s.end)}` : s.kind + p(s.end)).join('')};
 const contours = (d: string) => d.match(/M[^M]*/g) ?? [];
-export function has(name: string, style: string) {return !!m.icons[name].variants[style]}
+export function has(name: string, style: string) {return !!find(name).icon.variants[style]}
 /** ink and accent path data in the 24 unit frame */
 export function build(name: string, s: Settings) {
-  const v = m.icons[name].variants, base = s.style === 'filled' && v.filled && s.mask === undefined && (s.fillFrom === 'drawn' || (s.fillFrom === 'auto' && (GRAPH.fill[name]?.iou ?? 0) < 0.97)) ? 'filled' : 'outline';
+  const {m, icon, sw} = find(name), v = icon.variants, base = s.style === 'filled' && v.filled && s.mask === undefined && (s.fillFrom === 'drawn' || (s.fillFrom === 'auto' && (GRAPH.fill[name]?.iou ?? 0) < 0.97)) ? 'filled' : 'outline';
   const surf = v[base].surfaces, loops = surf.flatMap((x: any) => [x.outer, ...x.holes]).map((i: number) => m.loops[i]);
-  const corners = s.sharp <= 0 ? 1 - s.sharp * 0.75 : 1 - s.sharp, key = name + '/' + base;
-  const morph = (par: any) => round(loops, m.quant, par, false, key, GRAPH.caps[key]);
+  const key = name + '/' + base;
+  // some drawings lose a part or a hole when fully sharp: stop at the sharpest setting that keeps them all
+  const sharp = Math.min(s.sharp, GRAPH.limit?.[key] ?? 1), corners = sharp <= 0 ? 1 - sharp * 0.75 : 1 - sharp;
+  const morph = (par: any) => round(loops, m.quant, par, false, key, GRAPH.caps[key], sw);
   const ends = 1 - s.ends;
   let d = morph({corners, joint: 0, ends, tip: 1}), k = 1;
-  let delta = deltaForWeight(s.weight);
+  let delta = deltaForWeight(s.weight) * sw / 2;
   if (s.fit && (s.sharp > 0 || s.ends > 0)) {
     const a = box(segPoly(morph({corners: 1, joint: 0, ends: 1}))), b = box(segPoly(d));
     const grow = Math.max(b[2] - b[0], b[3] - b[1]) / Math.max(a[2] - a[0], a[3] - a[1]);
-    if (grow > 1.002) {k = 1 / grow; d = place(d, k, (a[0] + a[2]) / 2 - k * (b[0] + b[2]) / 2, (a[1] + a[3]) / 2 - k * (b[1] + b[3]) / 2); delta += 1 - k}
+    if (grow > 1.002) {k = 1 / grow; d = place(d, k, (a[0] + a[2]) / 2 - k * (b[0] + b[2]) / 2, (a[1] + a[3]) / 2 - k * (b[1] + b[3]) / 2); delta += (1 - k) * sw / 2}
   }
   if (s.optical && s.size < 24) delta += sizeBoost(Math.max(16, s.size)) * 24 / Math.max(16, s.size);
   const filling = s.style === 'filled' && base === 'outline';
@@ -58,7 +66,7 @@ export function build(name: string, s: Settings) {
   } else ink = parts.map(all);
   if (s.pixel) {
     const poly = (p: any) => ({outer: segPoly(p.outer, 3)[0], holes: p.holes.map((x: string) => segPoly(x, 3)[0])});
-    const cells = (ps: any[]) => pixelate({surfaces: ps}, {grid: s.grid, stroke: 2 + 2 * delta}).cells;
+    const cells = (ps: any[]) => pixelate({surfaces: ps}, {grid: s.grid, stroke: sw + 2 * delta}).cells;
     const full = cells(parts.map(poly));
     if (wash.length) {const c = coverage(wash.map(x => {const c = segPoly(x, 3); return {outer: c[0], holes: c.slice(1)}}), s.grid); const w = Uint8Array.from(c, (q, i) => q > 0.3 && !full[i] ? 1 : 0); return {ink: cellsToPath(full, s.grid), accent: '', wash: cellsToPath(w, s.grid), k, base, parts: parts.length}}
     if (accent.length) {const ac = coverage(accent.map(x => {const c = contours(x); return {outer: segPoly(c[0], 3)[0], holes: c.slice(1).map(y => segPoly(y, 3)[0])}}), s.grid), ic = coverage(ink.map(x => {const c = contours(x); return {outer: segPoly(c[0], 3)[0], holes: c.slice(1).map(y => segPoly(y, 3)[0])}}), s.grid);
@@ -68,11 +76,14 @@ export function build(name: string, s: Settings) {
   return {ink: ink.join(''), accent: accent.join(''), wash: wash.join(''), k, base, parts: parts.length};
 }
 
+/** sharpest setting, 0 to 1, that keeps every part and hole of the drawing */
+export const sharpLimit = (name: string, base = 'outline'): number => GRAPH.limit?.[name + '/' + base] ?? 1;
+
 /** the stored stroke graph of the outline: centrelines and nodes [x, y, degree] */
 export const lines = (name: string) => GRAPH.lines[name];
 export const fillMatch = (name: string) => GRAPH.fill[name]?.iou ?? null;
 
 /** outline contours of the drawing as polygons, per part: input for the colour rule */
-export const faces = (name: string) => m.icons[name].variants.outline.surfaces.map((x: any) => ({outer: flat(m.loops[x.outer]), holes: x.holes.map((h: number) => flat(m.loops[h]))}));
-function flat(r: any) {let c = r.start.map((v: number) => v / m.quant); const o = [c]; for (const [, p] of r.segments) {const q = [c, ...p.map((x: any) => [x[0] / m.quant, x[1] / m.quant])], K = q.length === 2 ? 1 : 6; for (let i = 1; i <= K; i++) {let z = q; while (z.length > 1) z = z.slice(1).map((y: any, j: number) => [z[j][0] + (y[0] - z[j][0]) * i / K, z[j][1] + (y[1] - z[j][1]) * i / K]); o.push(z[0])} c = q.at(-1)} return o}
-export const setBits = (name: string) => m.icons[name].variants.duotone?.holes ?? null;
+export const faces = (name: string) => {const {m, icon} = find(name); return icon.variants.outline.surfaces.map((x: any) => ({outer: flat(m.loops[x.outer], m), holes: x.holes.map((h: number) => flat(m.loops[h], m))}))};
+function flat(r: any, m: any) {let c = r.start.map((v: number) => v / m.quant); const o = [c]; for (const [, p] of r.segments) {const q = [c, ...p.map((x: any) => [x[0] / m.quant, x[1] / m.quant])], K = q.length === 2 ? 1 : 6; for (let i = 1; i <= K; i++) {let z = q; while (z.length > 1) z = z.slice(1).map((y: any, j: number) => [z[j][0] + (y[0] - z[j][0]) * i / K, z[j][1] + (y[1] - z[j][1]) * i / K]); o.push(z[0])} c = q.at(-1)} return o}
+export const setBits = (name: string) => find(name).icon.variants.duotone?.holes ?? null;

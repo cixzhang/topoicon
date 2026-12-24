@@ -24,14 +24,14 @@ function whole(s:any[]){const L=(x:any)=>len(sub(x.pts.at(-1),x.pts[0])),strong=
   const one={pts:[p0,p1],a:p.b,b:n.a,turn:tot,line:false,side:false,whole:mid.map(x=>x.pts)};
   if(i+j<=N-1||i+j===N){s.splice(i+1,j-1,one)}else{const wrap=i+j-N;s.splice(i+1,N-i-1,one);s.splice(0,wrap);i-=wrap}}}
 const qp=(p:any[],t:number)=>{let z=p;while(z.length>1)z=z.slice(1).map((y:any,j:number)=>[z[j][0]+(y[0]-z[j][0])*t,z[j][1]+(y[1]-z[j][1])*t]);return z[0]};
-export function features(rec:any,q:number,caps:any[]=[]){let acc=0;let c=rec.start.map((v:number)=>v/q);const s:any[]=[];
+export function features(rec:any,q:number,caps:any[]=[],W=2){let acc=0;let c=rec.start.map((v:number)=>v/q);const s:any[]=[];
  for(const [,p] of rec.segments){const pts=[c,...p.map((x:any)=>[x[0]/q,x[1]/q])];c=pts.at(-1);if(len(sub(pts[0],c))<1e-6)continue;
   const a=un(sub(pts[1],pts[0])),b=un(sub(c,pts.at(-2)));const turn=pts.length===2?0:ang(a,b),L=len(sub(c,pts[0]));
   let ln=0,o0=pts[0];const K=pts.length===2?1:10;for(let i=1;i<=K;i++){const o1=qp(pts,i/K);ln+=len(sub(o1,o0));o0=o1}acc+=ln;s.push({pts,a,b,turn,s:acc-ln/2,ln,line:pts.length===2,side:pts.length===2||Math.abs(turn)<4*D||L/Math.abs(turn)>8})}
  const st=rec.start.map((v:number)=>v/q);if(len(sub(c,st))>1e-6){const a=un(sub(st,c)),ln=len(sub(st,c));acc+=ln;s.push({s:acc-ln/2,ln,pts:[c,st],a,b:a,turn:0,line:true,side:true})}
  for(const [s0,s1] of caps){const LT=acc,gap=((s1-s0)%LT+LT)%LT,off=(v:number)=>((v-s0+.6)%LT+LT)%LT;
   // the end is the run of curves near the graph's end node that turns half way round across one stroke width
-  const N=s.length,W=2;let best:any=null;for(let i=0;i<N;i++){if(s[i].capG||off(s[i].s)>gap+1.2)continue;let t=0,pv:any=null;for(let j=0;j<Math.min(N-1,9);j++){const x=s[(i+j)%N];if(x.capG||off(x.s)>gap+1.2)break;t+=x.turn+(pv?ang(pv.b,x.a):0);pv=x;if(x.line&&x.ln>.35)break;const ch=len(sub(x.pts.at(-1),s[i].pts[0]));if(s[i].line||x.line)continue;
+  const N=s.length;let best:any=null;for(let i=0;i<N;i++){if(s[i].capG||off(s[i].s)>gap+1.2)continue;let t=0,pv:any=null;for(let j=0;j<Math.min(N-1,9);j++){const x=s[(i+j)%N];if(x.capG||off(x.s)>gap+1.2)break;t+=x.turn+(pv?ang(pv.b,x.a):0);pv=x;if(x.line&&x.ln>.35)break;const ch=len(sub(x.pts.at(-1),s[i].pts[0]));if(s[i].line||x.line)continue;
     const cost=Math.abs(ch-W)*2+Math.abs(t/D-180)/40;if(Math.abs(ch-W)<.35&&Math.abs(t/D-180)<35&&(!best||cost<best.cost))best={i,n:j+1,cost,ch}}}
   if(!best)continue;const rot=[...s.slice(best.i),...s.slice(0,best.i)],mid=rot.slice(0,best.n);
   s.length=0;s.push({pts:[mid[0].pts[0],mid.at(-1).pts.at(-1)],a:mid[0].a,b:mid.at(-1).b,turn:Math.PI,line:false,side:false,capG:best.ch,s:mid[0].s,ln:0,whole:mid.map((x:any)=>x.pts)},...rot.slice(best.n))}
@@ -41,10 +41,10 @@ export function features(rec:any,q:number,caps:any[]=[]){let acc=0;let c=rec.sta
  return{f:out}}
 const isJ=(a:any,b:any,_:number)=>ang(a.b,b.a)<-12*D||(!a.side&&a.turn<-12*D)||(!b.side&&b.turn<-12*D);
 export const G={ok:0,fallback:0};
-export function analyse(loops:any[],q:number,caps:any[][]=loops.map(()=>[])){
- const L=loops.map((r,i)=>features(r,q,caps[i]));const C:any[]=[],cuts:any[]=[];
+export function analyse(loops:any[],q:number,caps:any[][]=loops.map(()=>[]),sw=2){
+ const L=loops.map((r,i)=>features(r,q,caps[i],sw));const C:any[]=[],cuts:any[]=[];
  L.forEach((l:any,li)=>{if(l.round)return;const f=l.f,N=f.length;f.forEach((x:any,i:number)=>{const p=f[(i-1+N)%N],n=f[(i+1)%N];
-   if(x.capG){x.cap=x.capG;return}if(!x.side){const ch=len(sub(x.p1,x.p0));if(x.turn>150*D&&x.turn<210*D&&Math.abs(ch-2)<.35){x.cap=ch;return}if(!p.side||!n.side)return;const t=Math.abs(x.turn);x.jp=ang(p.b,x.a);x.jn=ang(x.b,n.a);if(Math.abs(x.jp)>25*D||Math.abs(x.jn)>25*D){cuts.push({x,p,n,li});return}
+   if(x.capG){x.cap=x.capG;return}if(!x.side){const ch=len(sub(x.p1,x.p0));if(x.turn>150*D&&x.turn<210*D&&Math.abs(ch-sw)<.35){x.cap=ch;return}if(!p.side||!n.side)return;const t=Math.abs(x.turn);x.jp=ang(p.b,x.a);x.jn=ang(x.b,n.a);if(Math.abs(x.jp)>25*D||Math.abs(x.jn)>25*D){cuts.push({x,p,n,li});return}
     if(t>168*D&&t<192*D&&x.turn>0){x.cap=len(sub(x.p1,x.p0));return}
     if(t<8*D||t>150*D)return;const a=p.line?p.b:x.a,b=n.line?n.a:x.b,w=sub(x.p1,x.p0),z=cross(a,b);const u=cross(w,b)/z,v=cross(a,w)/z;if(!(u>0&&v>0))return;
     const R=(x.segs[0].whole?(u+v)/2:Math.min(u,v))/Math.tan(t/2);if(R>5.3)return;const sl=(y:any)=>y.segs.reduce((z:number,k:any)=>z+len(sub(k.pts.at(-1),k.pts[0])),0);if(x.turn>0&&R>2&&sl(p)<R*.6&&sl(n)<R*.6&&p.p0&&isJ(f[(i-2+N)%N],p,1)&&isJ(n,f[(i+2)%N],1))return;x.c={v:add(x.p0,a,u),a,b,u,q:v,R,turn:x.turn};C.push(x.c)}
@@ -59,11 +59,11 @@ export function analyse(loops:any[],q:number,caps:any[][]=loops.map(()=>[])){
  const W:number[]=[];for(const c of C)if(c.turn>0){let best=3.2;for(const e of C)if(e.turn<0&&dot(c.a,e.b)<-.97&&dot(c.b,e.a)<-.97){const d=sub(e.v,c.v),d1=cross(c.a,d),d2=cross(c.b,d);if(d1>.7&&d2>.7&&Math.abs(d1-d2)<.35&&(d1+d2)/2<best){best=(d1+d2)/2;c.mate=e;c.w=best}}
    if(c.mate){c.mate.mate=c;c.mate.w=c.w;W.push(c.w)}}
  L.forEach((l:any)=>l.f?.forEach((x:any)=>x.cap&&x.cap<3.2&&W.push(x.cap)));W.sort((a,b)=>a-b);
- return{L,C,w:W.length?W[W.length>>1]:2}}
+ return{L,C,w:W.length?W[W.length>>1]:sw}}
 export const links={n:0};
 export const stat={corners:0,paired:0,joints:0,jointsPaired:0,round:0,caps:0};
 const memo=new Map<any,any>();
-export function morph(loops:any[],q:number,par:Par,tally=false,key:any=null,caps?:any[][]){let A=key&&memo.get(key);if(!A){A=analyse(loops,q,caps);if(key)memo.set(key,A)}const {L,C,w:W}=A;for(const c of C)c.max=undefined;
+export function morph(loops:any[],q:number,par:Par,tally=false,key:any=null,caps?:any[][],sw=2){let A=key&&memo.get(key);if(!A){A=analyse(loops,q,caps,sw);if(key)memo.set(key,A)}const {L,C,w:W}=A;for(const c of C)c.max=undefined;
  if(tally){for(const c of C)if(c.R){stat.corners++;if(c.mate)stat.paired++}else{stat.joints++;if(c.mate)stat.jointsPaired++}for(const l of L as any[]){if(l.round)stat.round++;l.f?.forEach((x:any)=>x.cap&&Math.abs(x.cap-W)<.3&&stat.caps++)}}
  // 3. one centreline radius per stroke corner gives both edges
  for(const c of C){const h=(c.w??W)/2,out=c.turn>0?c:c.mate;const known=c.R>0||c.mate;if(!known){c.Rn=0;continue}

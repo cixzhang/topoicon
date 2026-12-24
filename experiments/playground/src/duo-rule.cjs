@@ -9,10 +9,9 @@ module.exports=(surf,W=2)=>{const F=surf.flatMap((x,si)=>x.holes.map(h=>({si,h,o
  const wall=(i,j)=>F[i].si===F[j].si&&F[i].d.filter(p=>near(p,F[j].h)<W*1.35).length/F[i].d.length>.12;
  const adj=F.map((_,i)=>F.map((_,j)=>j).filter(j=>j!==i&&(wall(i,j)||wall(j,i))));
  const dim=b=>[b[2]-b[0],b[3]-b[1]].sort((x,y)=>x-y);const same=(i,j)=>Math.abs(F[i].a-F[j].a)<.06*Math.max(F[i].a,F[j].a)&&dim(F[i].b).every((x,k)=>Math.abs(x-dim(F[j].b)[k])<.4);
- const out={body:Array(n).fill(false),detail:Array(n).fill(false),alternate:Array(n).fill(false)};const seen=new Set();
+ const out={body:Array(n).fill(false),detail:Array(n).fill(false)};const seen=new Set();
  for(let i=0;i<n;i++){if(seen.has(i))continue;const obj=[];const st=[i];while(st.length){const k=st.pop();if(seen.has(k))continue;seen.add(k);obj.push(k);st.push(...adj[k])}
   if(nested[obj[0]])continue;                                  // a mark drawn on another part stays plain
   const G=[];for(const k of obj){const g=G.find(g=>same(g[0],k));g?g.push(k):G.push([k])}const ar=g=>g.reduce((s,k)=>s+F[k].a,0);G.sort((x,y)=>ar(y)-ar(x));   // matching areas are decided together
-  for(const k of G[0])out.body[k]=true;for(const k of G.at(-1))out.detail[k]=true;
-  const on=[];for(const g of G)if(!g.some(k=>adj[k].some(j=>on.includes(j))))on.push(...g);for(const k of on)out.alternate[k]=true}
+  for(const k of G[0])out.body[k]=true;for(const k of G.at(-1))out.detail[k]=true;}
  return out};

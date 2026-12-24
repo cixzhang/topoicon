@@ -1,14 +1,62 @@
-import {build} from 'esbuild';import fs from 'fs';import {createRequire} from 'module';const R=createRequire(import.meta.url)('./raster.cjs');
-const T='/home/user/astryx/packages/lab/src/topoicon/__fixtures__/';const model=fs.readFileSync(T+'lucide-tests.bin').toString('base64');
-const lic=fs.readFileSync(T+'LICENSE-lucide','utf8').replace(/\*\//g,'');fs.mkdirSync('out',{recursive:true});
-const run=(entry,out,def,ban)=>build({entryPoints:[entry],bundle:true,format:'iife',globalName:'Topo',outfile:out,define:{MODEL:JSON.stringify(model),...def},banner:ban?{js:'/*\n'+lic+'\n*/'}:{},target:'es2022',logLevel:'warning'});
-const load=f=>new Function(fs.readFileSync(f,'utf8')+';return Topo')();
-let g;if(fs.existsSync('graph.json')&&!process.argv.includes('--graph'))g=JSON.parse(fs.readFileSync('graph.json'));else{await run('src/pre.ts','tmp-pre.js',{});g=load('tmp-pre.js').pre()}
-if(!Object.keys(g.fill).length||process.argv.includes('--fill')){g.fill={};await run('src/engine.ts','tmp-eng.js',{GRAPH:JSON.stringify(g)});const E=load('tmp-eng.js');
- for(const n of E.names)if(E.has(n,'filled')){const ref=R.raster(E.build(n,{...E.drawn,style:'filled',fillFrom:'drawn'}).ink);const cnt=(E.build(n,E.drawn).ink.match(/M/g)||[]).length;let best={mask:0,iou:0};for(let k=0;k<Math.min(256,1<<cnt);k++){let d;try{d=E.build(n,{...E.drawn,style:'filled',mask:k}).ink}catch{continue}if(!d)continue;const i=R.iou(R.raster(d),ref);if(i>best.iou+1e-6)best={mask:k,iou:i}}best.iou=+best.iou.toFixed(4);g.fill[n]=best}
+// Builds dist/engine.js (ES module, for page.tsx) and dist/engine.iife.js (for the checks).
+// The stroke graph takes seconds per library, so it is worked out once and kept in dist/graph-<library>.json. --graph redoes it.
+import {fork} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {build} from 'esbuild';
+import {MODELS, STROKE, base64, here, iife, load, options} from './config.mjs';
+const require = createRequire(import.meta.url), dist = path.join(here, 'dist');
+fs.mkdirSync(dist, {recursive: true});
+const libs = Object.keys(MODELS), one = process.argv[2] === '--one' ? process.argv[3] : null;
+const licence = ['LICENSE-lucide'].map(f => fs.readFileSync(path.join(path.dirname(MODELS.lucide), f), 'utf8')).concat(['heroicons', 'phosphor'].map(l => l + '\n' + fs.readFileSync(path.join(here, 'data/LICENSE-' + l), 'utf8'))).join('\n\n').replaceAll('*/', '');
+const engine = (list, graph, out, opts) => build({...opts, banner: {js: '/*!\n' + licence + '\n*/'}, entryPoints: [path.join(here, 'src/engine.ts')], outfile: path.join(dist, out), define: {MODELS: JSON.stringify(Object.fromEntries(list.map(l => [l, base64(l)]))), GRAPH: JSON.stringify(graph)}});
+
+async function precompute(lib) {
+  const R = require('./checks/raster.cjs'), rule = require('./src/duo-rule.cjs');
+  await build({...iife, entryPoints: [path.join(here, 'src/pre.ts')], outfile: path.join(dist, `pre-${lib}.js`)});
+  const g = load(path.join(dist, `pre-${lib}.js`)).pre(lib, new Uint8Array(fs.readFileSync(MODELS[lib])), STROKE[lib]);
+  await engine([lib], g, `tmp-${lib}.js`, iife);
+  let E = load(path.join(dist, `tmp-${lib}.js`));
+  // which holes the fill morph closes: the choice nearest the drawn filled icon
+  for (const n of E.names(lib)) if (E.has(n, 'filled')) {
+    const ref = R.raster(E.build(n, {...E.drawn, style: 'filled', fillFrom: 'drawn'}).ink), count = (E.build(n, E.drawn).ink.match(/M/g) ?? []).length;
+    let best = {mask: 0, iou: 0};
+    for (let mask = 0; mask < Math.min(256, 1 << count); mask++) {
+      let d; try {d = E.build(n, {...E.drawn, style: 'filled', mask}).ink} catch {continue}
+      if (!d) continue;
+      const iou = R.iou(R.raster(d), ref);
+      if (iou > best.iou + 1e-6) best = {mask, iou};
+    }
+    g.fill[n] = {mask: best.mask, iou: +best.iou.toFixed(4)};
+  }
+  g.limit = {};
+  for (const n of E.names(lib)) for (const base of ['outline', 'filled']) if (E.has(n, base)) {
+    const topo = sharp => R.topo(R.raster(E.build(n, {...E.drawn, style: base, fillFrom: 'drawn', sharp, ends: sharp}).ink)), ref = topo(0);
+    let safe = 0; for (const s of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]) {if (topo(s) !== ref) break; safe = s}
+    if (safe < 1) g.limit[n + '/' + base] = safe;
+  }
+  g.duo = {};
+  let same = 0, all = 0;
+  for (const n of E.names(lib)) {
+    const d = rule(E.faces(n), STROKE[lib]), drawn = E.setBits(n);
+    if (d) g.duo[n] = d;
+    if (d && drawn?.some(Boolean)) {all++; if (JSON.stringify(drawn) === JSON.stringify(d.body)) same++}
+  }
+  fs.writeFileSync(path.join(dist, `graph-${lib}.json`), JSON.stringify(g));
+  const ok = Object.entries(g.ok).filter(([k]) => k.endsWith('/outline')), fills = Object.values(g.fill).map(x => x.iou);
+  console.log(`${lib}: graph clean on ${ok.filter(x => x[1]).length} of ${ok.length} outlines; filled by morph at 0.97 or better on ${fills.filter(x => x >= 0.97).length} of ${fills.length}; duotone body rule equals the drawn choice on ${same} of ${all}`);
+  console.log(`  ${lib} sharpness limited:`, Object.entries(g.limit).map(x => x.join(' ').replace(lib + '/', '')).join(', ') || 'none');
+  const bad = ok.filter(x => !x[1]).map(x => x[0].split('/')[1]); if (bad.length) console.log('  graph not clean:', bad.join(' '));
 }
-{const D=createRequire(import.meta.url)('./duo.cjs');await run('src/engine.ts','tmp-eng.js',{GRAPH:JSON.stringify(g)});const E=load('tmp-eng.js');g.duo={};let hit=0,all=0,dif=[];for(const n of E.names){const d=D(E.faces(n));if(d)g.duo[n]=d;const b=E.setBits(n);if(b&&d){all++;JSON.stringify(b)===JSON.stringify(d.body)?hit++:dif.push(n)}}console.log('duo: body rule = Lucide on',hit,'/',all,'differs:',dif.join(' '))}
-fs.writeFileSync('graph.json',JSON.stringify(g));await run('src/engine.ts','out/engine.js',{GRAPH:JSON.stringify(g)},true);
-await build({entryPoints:['src/engine.ts'],bundle:true,format:'esm',outfile:'../axui/engine.js',define:{MODEL:JSON.stringify(model),GRAPH:JSON.stringify(g)},banner:{js:'/*\n'+lic+'\n*/'},target:'es2022',logLevel:'warning'});
-const f=Object.entries(g.fill).sort((a,b)=>a[1].iou-b[1].iou);const v=f.map(x=>x[1].iou);console.log('graph ok',Object.values(g.ok).filter(Boolean).length,'/',Object.keys(g.ok).length,'bytes',JSON.stringify(g).length,JSON.stringify(g.caps).length);
-console.log('fill morph vs drawn n',v.length,'median',v[v.length>>1],'>=.97',v.filter(x=>x>=.97).length,'>=.95',v.filter(x=>x>=.95).length,'worst',f.slice(0,16).map(x=>x[0]+' '+x[1].iou).join(', '));
+
+if (one) await precompute(one);
+else {
+  const todo = libs.filter(l => process.argv.includes('--graph') || !fs.existsSync(path.join(dist, `graph-${l}.json`)));
+  await Promise.all(todo.map(l => new Promise((ok, no) => fork(new URL(import.meta.url), ['--one', l]).on('exit', c => (c ? no(Error(`${l} failed`)) : ok())))));
+  const g = {};
+  for (const l of libs) for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(path.join(dist, `graph-${l}.json`))))) if (k !== 'ok') g[k] = {...g[k], ...v};
+  await engine(libs, g, 'engine.iife.js', iife);
+  await engine(libs, g, 'engine.js', {...options, format: 'esm'});
+  console.log('engine', fs.statSync(path.join(dist, 'engine.js')).size, 'bytes');
+}
